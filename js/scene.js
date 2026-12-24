@@ -23,7 +23,7 @@ export class Stage {
     this.cam = new T.PerspectiveCamera(FOV, 1, .5, 900);
     const key = this.key = new T.DirectionalLight(0xfffbf2, 2.35);
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5; key.shadow.normalBias = .02;
-    this.scene.add(key, key.target, new T.HemisphereLight(0xffffff, 0xe9b53a, .75));
+    this.scene.add(key, key.target, new T.HemisphereLight(0xffffff, 0x9ab6f0, .75));
     this.sheet = new T.Mesh(new T.PlaneGeometry(400, 400), new T.MeshPhysicalMaterial({ map: sheetTexture(r), roughness: .7, clearcoat: .12, clearcoatRoughness: .5, envMapIntensity: .25 }));
     this.sheet.receiveShadow = true; this.scene.add(this.sheet);
     this.root = new T.Group(); this.scene.add(this.root);
@@ -100,7 +100,7 @@ export class Stage {
     const p = this.project(a), q = this.project(b), t = Math.atan2(q.y - p.y, q.x - p.x), g = this.g;
     g.beginPath(); for (const s of [-1, 1]) { g.moveTo(q.x, q.y); g.lineTo(q.x - 11 * Math.cos(t + s * .5), q.y - 11 * Math.sin(t + s * .5)); } g.stroke();
   }
-  label(p, text, color = '#0b3b3f', dy = 0, size = 14) {
+  label(p, text, color = '#141c80', dy = 0, size = 14) {
     const g = this.g, c = this.project(p); g.font = `600 ${size}px "Barlow Semi Condensed","Arial Narrow",sans-serif`;
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color; g.fillText(text, c.x, c.y + dy);
   }
@@ -111,16 +111,16 @@ function studio(renderer) {
   const add = (c, i, p, k) => { const m = new T.Mesh(box, new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(i) })); m.position.set(...p); m.scale.set(...k); s.add(m); };
   const room = new T.Mesh(box, new T.MeshBasicMaterial({ color: 0x4a5557, side: T.BackSide })); room.scale.setScalar(24); s.add(room);
   add(0xffffff, 9, [0, 0, 10], [7, 7, .2]); add(0xffffff, 5, [-10, 3, 4], [.2, 10, 3]); add(0xe8f4ff, 3.5, [10, -2, 3], [.2, 7, 5]);
-  add(0xffd766, .8, [0, 0, -11], [22, 22, .2]); add(0xffffff, 2.6, [-6, 11, 2.5], [5, .2, 11]); add(0xffffff, 2.2, [6, 11, 2.5], [5, .2, 11]); add(0xffffff, 1.1, [0, 11.4, 2], [22, .2, 12]);
+  add(0xb9d0ff, .8, [0, 0, -11], [22, 22, .2]); add(0xffffff, 2.6, [-6, 11, 2.5], [5, .2, 11]); add(0xffffff, 2.2, [6, 11, 2.5], [5, .2, 11]); add(0xffffff, 1.1, [0, 11.4, 2], [22, .2, 12]);
   const g = new T.PMREMGenerator(renderer), t = g.fromScene(s, .03).texture; g.dispose(); return t;
 }
 
 function sheetTexture(renderer) {
   const c = document.createElement('canvas'); c.width = c.height = 1024; const g = c.getContext('2d'), k = 1024 / 10;
-  g.fillStyle = '#f4c000'; g.fillRect(0, 0, 1024, 1024);
-  for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '255,235,140' : '190,130,0'},.05)`; g.fillRect(Math.random() * 1024, Math.random() * 1024, 3, 3); }
+  g.fillStyle = '#8db4f7'; g.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '225,238,255' : '70,110,210'},.05)`; g.fillRect(Math.random() * 1024, Math.random() * 1024, 3, 3); }
   for (let i = 0; i <= 10; i++) {
-    const big = i % 5 === 0; g.fillStyle = big ? 'rgba(140,84,0,.6)' : 'rgba(140,84,0,.32)'; const w = big ? 4 : 2.5;
+    const big = i % 5 === 0; g.fillStyle = big ? 'rgba(34,58,190,.5)' : 'rgba(34,58,190,.24)'; const w = big ? 4 : 2.5;
     g.fillRect(i * k - w / 2, 0, w, 1024); g.fillRect(0, i * k - w / 2, 1024, w);
   }
   const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(40, 40); t.colorSpace = T.SRGBColorSpace;
@@ -144,7 +144,7 @@ class Instrument {
   }
   setKind(holder) {
     if (this.holder === holder) return; this.holder = holder; this.tilt.clear();
-    const mat = new T.MeshStandardMaterial(holder ? { color: 0x7fa3dc, metalness: 1, roughness: .3 } : { color: 0xdfe3e4, metalness: 1, roughness: .28 });
+    const mat = new T.MeshStandardMaterial(holder ? { color: 0xe9b04a, metalness: 1, roughness: .3 } : { color: 0xdfe3e4, metalness: 1, roughness: .28 });
     this.prongs = [1, -1].map(s => {
       const raw = holder
         ? [[0, .035, .05, .02], [.05, .062, .085, .01], [.5, .085, .11, -.03], [1.6, .14, .17, -.05], [4, .3, .33, .05], [9, .62, .6, .3], [20, 1.25, 1.1, .5], [45, 1.7, 1.5, .5], [90, 1.9, 1.7, .5]]

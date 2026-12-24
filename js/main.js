@@ -39,11 +39,11 @@ sim.finish = ex => {
   $('result').innerHTML = `<h2>${best ? 'Your best run yet' : 'Finished'}</h2><dl>${[['Time', clock(m.time)], ['Lapses', m.lapses.length], ...r.rows.slice(0, 3)].map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="row"><button type="button" id="again">Do it again</button>${next ? '<button type="button" id="next" class="main">Next exercise</button>' : ''}</div>`;
   $('result').hidden = false; $('again').onclick = begin; if (next) $('next').onclick = () => { Ex = next; begin(); };
   const tips = r.tips.filter(Boolean).slice(0, 3), el = document.createElement('div'); el.className = 'report';
-  el.innerHTML = `<div><h2>How it went</h2><ul>${(tips.length ? tips : ['Clean run. Repeat it with the guide marks off, or bring the time down without adding lapses.']).map(t => `<li>${esc(t)}</li>`).join('')}</ul>${codes.length ? `<p class="lapse">${codes.map(esc).join('. ')}.</p>` : ''}${r.table ? `<div class="scroll"><table><thead><tr>${r.table.head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${r.table.rows.map(q => `<tr>${q.slice(0, -1).map((c, i) => `<td${i === 0 && !q.at(-1) ? ' class="bad"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}</div><figure><canvas width="440" height="440"></canvas><figcaption>Path of the tips: left in white, right in teal. ${m.moves} separate movements.</figcaption></figure>`;
+  el.innerHTML = `<div><h2>How it went</h2><ul>${(tips.length ? tips : ['Clean run. Repeat it with the guide marks off, or bring the time down without adding lapses.']).map(t => `<li>${esc(t)}</li>`).join('')}</ul>${codes.length ? `<p class="lapse">${codes.map(esc).join('. ')}.</p>` : ''}${r.table ? `<div class="scroll"><table><thead><tr>${r.table.head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${r.table.rows.map(q => `<tr>${q.slice(0, -1).map((c, i) => `<td${i === 0 && !q.at(-1) ? ' class="bad"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}</div><figure><canvas width="440" height="440"></canvas><figcaption>Path of the tips: left in red, right in blue. ${m.moves} separate movements.</figcaption></figure>`;
   document.querySelector('.scope').append(el); trail(el.querySelector('canvas'), m);
 };
 const better = (a, b) => a.lapses < b.lapses || a.lapses === b.lapses && a.time < b.time;
-function trail(c, m) { const g = c.getContext('2d'), k = 440 / sim.H; g.lineWidth = 2; g.lineJoin = 'round'; for (const [s, col] of [['L', '#fff'], ['R', '#0d4a50']]) { g.strokeStyle = col; g.beginPath(); m.side[s].trail.forEach(([x, y], i) => { const q = [220 + x * k, 220 - y * k]; i ? g.lineTo(...q) : g.moveTo(...q); }); g.stroke(); } }
+function trail(c, m) { const g = c.getContext('2d'), k = 440 / sim.H; g.lineWidth = 2; g.lineJoin = 'round'; for (const [s, col] of [['L', '#cc3412'], ['R', '#141c80']]) { g.strokeStyle = col; g.beginPath(); m.side[s].trail.forEach(([x, y], i) => { const q = [220 + x * k, 220 - y * k]; i ? g.lineTo(...q) : g.moveTo(...q); }); g.stroke(); } }
 
 function drawLog() {
   const has = history.length > 0; $('log').hidden = $('csv').hidden = $('wipe').hidden = !has; $('logEmpty').hidden = has; if (!has) { $('trend').innerHTML = ''; return; }
@@ -112,11 +112,11 @@ function drawCam(now) {
   for (const s of 'LR') {
     const h = hands.hand[s]; if (!h.lm) continue; const P = h.lm.map(p => [ox + p.x * k, oy + (1 - p.y) * k]);
     g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 2; g.beginPath(); for (const [i, j] of [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 13], [13, 17], [0, 17]]) { g.moveTo(...P[i]); g.lineTo(...P[j]); } g.stroke();
-    for (const i of [4, 8]) { g.beginPath(); g.arc(...P[i], h.closed ? 9 : 6, 0, 7); g.fillStyle = h.closed ? '#f6c51f' : '#fff'; g.fill(); }
+    for (const i of [4, 8]) { g.beginPath(); g.arc(...P[i], h.closed ? 9 : 6, 0, 7); g.fillStyle = h.closed ? '#ff8f6e' : '#fff'; g.fill(); }
     g.font = '600 20px "Barlow Semi Condensed",sans-serif'; g.fillStyle = '#fff'; g.fillText(s === 'L' ? 'Left' : 'Right', P[0][0] - 16, P[0][1] + 24);
   }
   const f = hands.phase, L = now - hands.hand.L.seen < 400, R = now - hands.hand.R.seen < 400;
-  if (f) { g.fillStyle = '#f6c51f'; g.fillRect(0, H - 6, W * (f.i + Math.min(1, f.t / 1.5)) / 3, 6); }
+  if (f) { g.fillStyle = '#ff8f6e'; g.fillRect(0, H - 6, W * (f.i + Math.min(1, f.t / 1.5)) / 3, 6); }
   if (L && R) lost = 0; else lost ||= now;
   $('camMsg').textContent = !L && !R && now - lost > 6000 ? 'Still no hands. Try more light on them and a plain background.' : !L || !R ? L || R ? `I can only see your ${L ? 'left' : 'right'} hand.` : 'Bring both hands into the picture.' : f ? f.tip ? f.tip : f.wait > 4 ? SLOW[f.i] || CAL[f.i] : CAL[f.i] : 'Both hands tracked.';
 }
@@ -136,13 +136,13 @@ function commands(dt, now) {
   pointer.tick(dt); return { L: pointer.read('L'), R: pointer.read('R') };
 }
 function calRing() { // calibration, shown where the eyes already are
-  const f = hands.phase, H = stage.H; if (!f) return; stage.ring({ x: 0, y: 0 }, H * .2, 'rgba(8,63,69,.3)', { w: 8 }); stage.ring({ x: 0, y: 0 }, H * .2, '#0a7d4f', { w: 8, frac: Math.min(1, f.t / 1.5) });
-  stage.label({ x: 0, y: 0 }, ['Relax', 'Open', 'Pinch'][f.i], '#083f45', -10, 30); stage.label({ x: 0, y: 0 }, `Step ${f.i + 1} of 3`, '#083f45', 20, 16);
+  const f = hands.phase, H = stage.H; if (!f) return; stage.ring({ x: 0, y: 0 }, H * .2, 'rgba(20,28,128,.3)', { w: 8 }); stage.ring({ x: 0, y: 0 }, H * .2, '#005e40', { w: 8, frac: Math.min(1, f.t / 1.5) });
+  stage.label({ x: 0, y: 0 }, ['Relax', 'Open', 'Pinch'][f.i], '#141c80', -10, 30); stage.label({ x: 0, y: 0 }, `Step ${f.i + 1} of 3`, '#141c80', 20, 16);
 }
 function step(dt, now) {
   stage.begin(dt); const c = commands(dt, now); if (cam && !hands.ready) { sim.i.L.live = sim.i.R.live = false; for (const k of 'LR') stage.inst[k].obj.visible = false; calRing(); } else sim.update(dt, c);
-  if (cam && hands.ready && !sim.ex.done) for (const k of 'LR') { const i = sim.i[k], m = Math.hypot(i.x, i.y), r = stage.H * .46; if (i.live && m > stage.H * .5) stage.dot({ x: i.x / m * r, y: i.y / m * r }, 8, '#fff', '#083f45'); } // a tip that has left the view
-  if (!cam && !sim.ex.done && !window.__bot) { const i = sim.i[pointer.active]; if (!i.hold) stage.ring({ x: i.x, y: i.y, z: i.z }, .035 * stage.H, 'rgba(255,255,255,.55)', { w: 1.5 }); }
+  if (cam && hands.ready && !sim.ex.done) for (const k of 'LR') { const i = sim.i[k], m = Math.hypot(i.x, i.y), r = stage.H * .46; if (i.live && m > stage.H * .5) stage.dot({ x: i.x / m * r, y: i.y / m * r }, 8, '#fff', '#141c80'); } // a tip that has left the view
+  if (!cam && !sim.ex.done && !window.__bot) { const i = sim.i[pointer.active]; if (!i.hold) stage.ring({ x: i.x, y: i.y, z: i.z }, .035 * stage.H, 'rgba(255,255,255,.8)', { w: 1.5 }); }
 }
 function ui() {
   const e = sim.ex, m = sim.metrics; $('coach').textContent = coach(e); document.querySelector('.cam').classList.toggle('first', cam && !hands.ready); $('vTime').textContent = clock(m.time); $('vLapse').textContent = m.lapses.length; $('vPath').textContent = `${Math.round(m.path)} mm`;

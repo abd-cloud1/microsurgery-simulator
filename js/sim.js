@@ -3,7 +3,7 @@ import { T, rad, clamp, lerp, damp, angDiff } from './scene.js';
 import { Rope } from './rope.js';
 import { Metrics } from './metrics.js';
 
-export const INK = '#083f45', GO = '#0a7d4f', BAD = '#c22a1e', PALE = 'rgba(255,255,255,.92)';
+export const INK = '#141c80', GO = '#005e40', BAD = '#b00c26', PALE = 'rgba(255,255,255,.92)';
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const other = k => k === 'L' ? 'R' : 'L';
 const BASE = { R: rad(-62), L: rad(-118) };
@@ -63,7 +63,7 @@ const SPAN = rad(135);
 export class Needle {
   constructor(sim, r, t) {
     this.sim = sim; this.r = r; this.t = t; this.state = 'flat'; this.by = null; this.u = .55; this.yaw = 0; this.pass = null;
-    const g = arcGeometry(r, t / 2), m = new T.MeshStandardMaterial({ color: 0xd9dee2, metalness: 1, roughness: .2 });
+    const g = arcGeometry(r, t / 2), m = new T.MeshStandardMaterial({ color: 0xf6f8fc, metalness: .8, roughness: .45 });
     this.obj = new T.Group(); const mesh = new T.Mesh(g, m); mesh.castShadow = true; this.obj.add(mesh); sim.stage.root.add(this.obj);
     this.P = new T.Vector3(); this.Q = new T.Quaternion(); this.v = new T.Vector3(); this.q2 = new T.Quaternion();
     this.th0 = -.3; this.first = true;
