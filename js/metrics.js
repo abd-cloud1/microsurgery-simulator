@@ -31,7 +31,8 @@ export class OneEuro {
     if (this.x === null || dt <= 0) { this.x = v; return v; }
     const a = f => { const t = 1 / (2 * Math.PI * f); return 1 / (1 + t / dt); };
     const d = (v - this.x) / dt; this.dx += a(1) * (d - this.dx);
-    this.x += a(this.min + this.beta * Math.abs(this.dx)) * (v - this.x); return this.x;
+    const far = this.snap ? Math.max(0, Math.abs(v - this.x) / this.snap - 1) * 3 : 0; // clearly somewhere else: catch up quickly
+    this.x += a(this.min + this.beta * Math.abs(this.dx) + far) * (v - this.x); return this.x;
   }
   reset() { this.x = null; this.dx = 0; }
 }

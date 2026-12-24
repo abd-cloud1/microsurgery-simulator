@@ -35,7 +35,7 @@ export class Steady extends Exercise {
     this.coach(dt); const s = this.sim;
     if (this.step < 3) {
       const ks = this.keys(), ok = ks.every(k => s.i[k].live && dist(s.i[k], this.spots[k]) < this.R);
-      if (ok) { this.hold += dt; this.was = true; this.tick = (this.tick || 0) + dt; if (this.tick >= 1 / 30) { this.tick %= 1 / 30; for (const k of ks) this.samples[k].push([s.i[k].x, s.i[k].y]); } this.hint = 'Good. Keep the tip still and breathe normally.'; }
+      if (ok) { this.hold += dt; this.was = true; this.sample(ks, dt); this.hint = 'Good. Keep the tip still and breathe normally.'; }
       else { if (this.was && this.hold > .4) { s.lapse('drift', 'Tip drifted out of the ring'); this.was = false; } this.hold = Math.max(0, this.hold - dt * 1.5); this.hint = ks.length > 1 ? 'Bring both tips into their rings.' : `Move the ${ks[0] === 'L' ? 'left' : 'right'} tip into the ring.`; }
       if (this.hold >= 5) {
         for (const k of ks) this.dev.push(tremor(this.samples[k])); this.samples = { L: [], R: [] }; this.hold = 0; this.was = false; this.step++;
@@ -47,6 +47,11 @@ export class Steady extends Exercise {
       const bad = best > this.w; if (bad) { this.out += dt; this.hint = 'Back to the line.'; if (!this.offL) s.lapse('edge', 'Tip crossed the edge of the line'); } this.offL = bad ? true : best > this.w * .8 ? this.offL : false;
       if (this.i >= 119) this.done = true;
     }
+  }
+  // Wobble is measured before the tremor filter. With a webcam that is once for every new picture.
+  sample(ks, dt) {
+    const s = this.sim; this.tick = (this.tick || 0) + dt; const due = this.tick >= 1 / 30; if (due) this.tick %= 1 / 30;
+    for (const k of ks) { const i = s.i[k], r = i.raw; if (r ? r.n !== i.rawN : due) { i.rawN = r?.n; this.samples[k].push(r ? [r.x, r.y] : [i.x, i.y]); } }
   }
   progress() { return this.step < 3 ? (this.step + this.hold / 5) / 4 : .75 + .25 * this.i / 120; }
   draw() {

@@ -30,7 +30,7 @@ export class Sim {
       i.hx += (c.x * f - i.hx) * q; i.hy += (c.y * f - i.hy) * q; i.roll += (c.roll - i.roll) * q;
       if (!i.lock) { i.ox = damp(i.ox, 0, 5, dt); i.oy = damp(i.oy, 0, 5, dt); i.x = i.hx + i.ox; i.y = i.hy + i.oy; i.yaw = BASE[k] + i.roll; }
       i.v = damp(i.v, Math.hypot(i.x - px, i.y - py) / Math.max(dt, 1e-3), 14, dt);
-      i.grip = c.grip;
+      i.grip = c.grip; i.raw = c.raw;
       if (c.closed !== i.closed) { i.closed = c.closed; c.closed ? ex.onClose?.(i) : ex.onOpen?.(i); }
     }
     // The clock waits for the first real movement, so reading the instructions costs nothing.

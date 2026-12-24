@@ -1,4 +1,4 @@
-// Ten-Oh, a microsurgical skills trainer. © 2026 Abdullah Itayem.
+// Ten-Oh, a microsurgical skills trainer. © Abdullah Itayem.
 // Page wiring: picks the exercise, runs the clock, shows coaching, results and history.
 import { Stage } from './scene.js';
 import { Sim } from './sim.js';
@@ -12,7 +12,7 @@ const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 const mags = {}, MAGS = [10, 16, 25, 40], view = m => 200 / m; // ×40 shows a 5 mm field, ×10 a 20 mm field
 
 let stage, sim, pointer, hands = new HandInput(), Ex = EXERCISES[0], cam = false, history = store.get('log', []);
-const set = Object.assign({ guides: true, lefty: false, toggle: false, smooth: .5, travel: .42, view: 'front' }, store.get('set', {}));
+const old = store.get('set', {}), set = Object.assign({ guides: true, lefty: false, toggle: false, smooth: .5, travel: .5, view: 'front', v: 2 }, old.v === 2 ? old : { ...old, smooth: .5, travel: .5, v: 2 }); // version 2 has a new filter, so older slider positions no longer fit
 
 try { stage = new Stage($('gl'), $('ov')); } catch (e) { $('loading').dataset.why = 1; $('loading').textContent = 'This browser cannot draw 3D graphics. Turn on hardware acceleration, or try a current version of Chrome, Edge, Firefox or Safari.'; throw e; }
 sim = new Sim(stage); pointer = new PointerInput($('field'), stage); pointer.holds = k => !!sim.i?.[k].hold; pointer.onSwap = () => grip();
@@ -102,7 +102,7 @@ const recal = () => { hands.calibrate(); ui(); scrollTo(0, 0); }; // bring the m
 const INFO = $('camInfo').textContent;
 $('camOn').onclick = () => startCam(); $('camSel').onchange = () => startCam($('camSel').value); $('camCal').onclick = recal; $('camOff').onclick = () => leaveCam();
 hands.onEnd = () => leaveCam('The camera stopped. Turn it on again to go back to hand control.'); hands.onFail = () => leaveCam('Hand tracking stopped working. Try the webcam again, or carry on with the mouse.');
-hands.onCal = () => { if (fresh || sim.ex.done) begin(); else sim.recentre(); fresh = false; };
+hands.onCal = () => { if (fresh || sim.ex.done) begin(); else sim.recentre(); fresh = false; $('camInfo').textContent = hands.shaky ? 'Your hands look unsteady to this camera. Rest your elbows or wrists on the table, add light from the front, or raise Steadiness in Settings.' : 'Pinch thumb and first finger to close the jaws. Tilt the hand to turn the instrument.'; };
 if (!navigator.mediaDevices?.getUserMedia) { $('camOn').hidden = true; $('camInfo').textContent = 'This browser gives no camera access, so steer with the mouse or your finger.'; }
 const SLOW = ['', 'Open them wider, with the gap facing the camera.', 'Touch thumb to first finger on both hands.'];
 const CAL = ['Hold both hands up, relaxed, where you want to work.', 'Open your thumb and first finger on both hands.', 'Now pinch both hands and hold.'];
@@ -118,7 +118,7 @@ function drawCam(now) {
   const f = hands.phase, L = now - hands.hand.L.seen < 400, R = now - hands.hand.R.seen < 400;
   if (f) { g.fillStyle = '#f6c51f'; g.fillRect(0, H - 6, W * (f.i + Math.min(1, f.t / 1.5)) / 3, 6); }
   if (L && R) lost = 0; else lost ||= now;
-  $('camMsg').textContent = !L && !R && now - lost > 6000 ? 'Still no hands. Try more light on them and a plain background.' : !L || !R ? L || R ? `I can only see your ${L ? 'left' : 'right'} hand.` : 'Bring both hands into the picture.' : f ? f.wait > 4 ? SLOW[f.i] || CAL[f.i] : CAL[f.i] : 'Both hands tracked.';
+  $('camMsg').textContent = !L && !R && now - lost > 6000 ? 'Still no hands. Try more light on them and a plain background.' : !L || !R ? L || R ? `I can only see your ${L ? 'left' : 'right'} hand.` : 'Bring both hands into the picture.' : f ? f.tip ? f.tip : f.wait > 4 ? SLOW[f.i] || CAL[f.i] : CAL[f.i] : 'Both hands tracked.';
 }
 
 // ---- main loop
@@ -132,7 +132,7 @@ function coach(e) {
 }
 function commands(dt, now) {
   if (window.__bot) return window.__bot(dt, sim);
-  if (cam) { hands.poll(now); drawCam(now); if (!hands.ready) return { L: null, R: null }; return { L: hands.read('L', sim.H, now), R: hands.read('R', sim.H, now) }; }
+  if (cam) { if (!hands.ready) return { L: null, R: null }; return { L: hands.read('L', sim.H, now), R: hands.read('R', sim.H, now) }; }
   pointer.tick(dt); return { L: pointer.read('L'), R: pointer.read('R') };
 }
 function calRing() { // calibration, shown where the eyes already are
@@ -151,7 +151,7 @@ function ui() {
 function frame(now) {
   requestAnimationFrame(frame); if (window.__manual) return; // Small steps, so the clock keeps true time on a slow machine.
   const gap = now - last, dt = gap > 1000 ? .016 : gap / 1000 || .016, n = Math.ceil(dt / .05); last = now;
-  for (let i = 0; i < n; i++) step(dt / n, now); stage.render(); if (!cam || hands.ready) stage.pace(gap);
+  if (cam) { hands.poll(now); drawCam(now); } for (let i = 0; i < n; i++) step(dt / n, now); stage.render(); if (!cam || hands.ready) stage.pace(gap);
   if (now - uiT > 90) { uiT = now; ui(); }
 }
 window.tenoh = { sim, stage, hands, pointer, step, ui, render: () => stage.render(), go: id => { Ex = EXERCISES.find(e => e.id === id); begin(); } };

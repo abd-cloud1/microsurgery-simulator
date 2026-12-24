@@ -63,9 +63,9 @@ Video is processed in the browser and is never uploaded or stored. The site make
 
 ## Citing and reuse
 
-Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.1.0, 2026. See `CITATION.cff`.
+Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.1.0. See `CITATION.cff`.
 
-© 2026 Abdullah Itayem. No open-source licence has been chosen yet, so the code can be read but not reused without permission.
+© Abdullah Itayem. All rights reserved.
 
 ## Third-party parts
 

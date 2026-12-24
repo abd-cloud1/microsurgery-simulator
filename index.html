@@ -1,12 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Ten-Oh microsurgery trainer</title>
-<meta name="claude:search" content="A microsurgical skills simulator that runs in the browser. You steer forceps and a needle holder with your hands on a webcam, or with a mouse, through a round microscope view on a yellow background sheet. Six exercises: steady tip, bead transfer, round the clock, single stitch, instrument tie and vessel anastomosis, each with lapses, time and motion measured.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="author" content="Abdullah Itayem">
 <meta name="description" content="Practise microsurgery in your browser. Steer forceps and a needle holder with your hands on a webcam, or with a mouse, through six exercises from a steady tip to a 1 mm vessel anastomosis.">
 <meta property="og:type" content="website"><meta property="og:title" content="Ten-Oh, a microsurgical skills trainer"><meta property="og:description" content="Six microsurgery exercises in the browser, steered with your hands on a webcam. By Abdullah Itayem.">
-<meta property="og:url" content="https://abd-cloud1.github.io/microsurgery-simulator/"><meta property="og:image" content="https://abd-cloud1.github.io/microsurgery-simulator/preview.jpg"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="preview.jpg"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0d4a50"><link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css"></head>
 <body>
@@ -43,8 +42,8 @@
       <label class="chk"><input type="checkbox" id="guides" checked> Show guide marks</label>
       <label class="chk"><input type="checkbox" id="lefty"> I am left-handed</label>
       <label class="chk"><input type="checkbox" id="toggle"> Click once to close, again to open</label>
-      <label>Tremor filter <input type="range" id="smooth" min="0" max="1" step=".05" value=".5"></label>
-      <label>Hand travel needed <input type="range" id="travel" min=".22" max=".7" step=".02" value=".42"></label>
+      <label>Steadiness with a webcam <input type="range" id="smooth" min="0" max="1" step=".05" value=".5"></label>
+      <label>Hand travel needed <input type="range" id="travel" min=".22" max=".7" step=".02" value=".5"></label>
       <label>Camera position <select id="view"><option value="front">In front of me</option><option value="over">Above my hands</option><option value="turned">Above my hands, picture upside down</option></select></label>
     </details>
   </aside>
@@ -60,13 +59,14 @@
     <p>This trainer detects oblique stitches (more than 38° off square, <a href="https://arxiv.org/html/2508.18836v1">a threshold drawn from expert ratings</a>), bites that are too wide or unequal, uneven spacing, wall tears and knots tied too tight. It cannot see a caught back wall, a partial-thickness stitch or thread left in the lumen.</p>
     <p>The aim for each bite is <a href="https://plasticsurgery.stanford.edu/education/microsurgery/suturing.html">three times the needle's thickness</a>. Eight stitches on the 1 mm vessel means one every 45°. Round the clock is adapted from <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6146574">a published nine-needle test</a>.</p></article>
   <article><h2>Setting up the camera</h2>
-    <p>Sit with light on your hands, not behind them. Keep both hands in the picture with the thumb and first finger facing the lens. A small movement of the hand is enough.</p>
+    <p>Sit with light on your hands, not behind them. Keep both hands in the picture with the thumb and first finger facing the lens. A small movement of the hand is enough. Rest your elbows or wrists on the table, as you would at a microscope.</p>
+    <p>Your face can be in the picture, but it is easiest to follow your hands when they are in front of your chest, not in front of your face.</p>
     <p>For a position closer to real work, fix a camera above the table looking down, rest your wrists, and choose “Above my hands” in Settings. If your hands appear at the top of the picture, choose the upside-down option.</p></article>
   <article><h2>What this is not</h2>
-    <p>This is an early practice tool. It has not been validated against real microsurgery, and a good score here does not show clinical competence. It gives no sense of touch. A webcam also adds its own jitter, so compare your wobble only with your own earlier runs on the same set-up.</p>
+    <p>This is an early practice tool. It has not been validated against real microsurgery, and a good score here does not show clinical competence. It gives no sense of touch. The view steadies small shakes, but the wobble in Steady tip is measured before that. A webcam also adds its own jitter, so compare your wobble only with your own earlier runs on the same set-up.</p>
     <p>It is meant to sit beside bench training on silicone, chicken vessels and supervised practice.</p></article>
 </div></section>
-<footer class="foot"><div><p>© 2026 Abdullah Itayem. <a href="https://github.com/abd-cloud1/microsurgery-simulator">Source code</a></p><p>Cite as: Itayem A. Ten-Oh: a browser-based microsurgical skills trainer. Version 0.1.0, 2026.</p></div></footer>
+<footer class="foot"><div><p>© Abdullah Itayem</p><p>Cite as: Itayem A. Ten-Oh: a browser-based microsurgical skills trainer. Version 0.1.0.</p></div></footer>
 <script>
 setTimeout(function () { var l = document.getElementById('loading'); if (l && !window.tenoh && !l.dataset.why) l.textContent = location.protocol === 'file:' ? 'This page has to be opened from its web address, not as a file.' : 'This is taking longer than it should. Check your connection and reload. If that does not help, use a current version of Chrome, Edge, Firefox or Safari.'; }, location.protocol === 'file:' ? 500 : 15000);
 </script>
