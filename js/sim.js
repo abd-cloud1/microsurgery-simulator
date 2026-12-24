@@ -97,7 +97,8 @@ export class Needle {
   }
   release(i) {
     if (this.by !== i) return; this.drop();
-    if (this.pass) return; const e = this.at(.5), m = Math.hypot(e.x, e.y), lim = this.sim.H * .4; if (m > lim) { e.x *= lim / m; e.y *= lim / m; } // never out of sight this.layFlat(e.x, e.y, this.yaw + rad(67) + Math.PI, this.sim.ex.floorAt?.(e.x, e.y) || 0); this.puts = (this.puts || 0) + 1;
+    if (this.pass) return; const e = this.at(.5), m = Math.hypot(e.x, e.y), lim = this.sim.H * .4; if (m > lim) { e.x *= lim / m; e.y *= lim / m; } // never out of sight
+    this.layFlat(e.x, e.y, this.yaw + rad(67) + Math.PI, this.sim.ex.floorAt?.(e.x, e.y) || 0); this.puts = (this.puts || 0) + 1;
   }
   lockOn(i) {
     const p = this.pass; i.lock = true; p.h0 = { x: i.hx, y: i.hy }; p.a0 = p.th; p.roll0 = i.roll; p.front = p.th - this.u * SPAN > 0; p.lat = 0;

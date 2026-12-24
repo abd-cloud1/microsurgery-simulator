@@ -46,7 +46,7 @@ export class Steady extends Exercise {
       if (!this.on) { this.hint = 'Put the tip on the dot to begin.'; if (dist(p, this.path[0]) < this.w) this.on = true; return; }
       this.hint = 'Follow the line at an even pace.'; if (best < this.w * 2.5) this.i = Math.max(this.i, at); (this.err ??= []).push(best);
       const bad = best > this.w; if (bad) { this.out += dt; this.hint = 'Back to the line.'; if (!this.offL) s.lapse('edge', 'Tip crossed the edge of the line'); } this.offL = bad ? true : best > this.w * .8 ? this.offL : false;
-      if (this.i >= 119) this.done = true;
+      if (this.i >= 119 || this.i > 112 && dist(p, this.path[120]) < this.w * .7) this.done = true;
     }
   }
   // Wobble is measured before the tremor filter. With a webcam that is once for every new picture.

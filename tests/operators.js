@@ -13,7 +13,7 @@ window.makeBot = (id, o = {}) => {
     yield* regrab(e); for (let n = 0; n < 900 && nd.pass; n++) { c[k].x += ux * sim.H * .004; c[k].y += uy * sim.H * .004; yield; }
   }
   const S = {
-    *steady() { const e = sim.ex; for (const k of [D(), N()]) { yield* go(k, e.spots[k].x, e.spots[k].y); while (e.step === (k === D() ? 0 : 1)) yield; } while (e.step === 2) yield; for (const p of e.path) yield* go(D(), p.x, p.y, .3); yield* wait(.3); },
+    *steady() { const e = sim.ex; for (const k of [D(), N()]) { yield* go(k, e.spots[k].x, e.spots[k].y); while (e.step === (k === D() ? 0 : 1)) yield; } while (e.step === 2) yield; yield* tipTo(D(), e.path[0].x, e.path[0].y); while (!e.on) yield; for (const p of e.path) yield* go(D(), p.x, p.y, .3); yield* tipTo(D(), e.path[120].x, e.path[120].y); yield* wait(.3); },
     *beads() { const e = sim.ex; for (const w of [...e.wells]) { const b = e.beads.find(b => !b.well); yield* tipTo(N(), b.x, b.y); yield* jaws(N(), true); yield* go(N(), -.2 * e.o, -.5); yield* wait(o.webcam !== undefined ? .4 : 0); yield* tipTo(D(), b.x, b.y); yield* jaws(D(), true); yield* jaws(N(), false); yield* tipTo(D(), w.x, w.y); yield* jaws(D(), false); } },
     *clock() {
       const e = sim.ex, nd = e.needle, k = D(); for (const q of e.eyes) {
