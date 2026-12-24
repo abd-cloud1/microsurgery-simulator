@@ -1,4 +1,5 @@
 // The six exercises. Each one builds its props, reacts to the instruments and reports what happened.
+import { LOOK } from './theme.js';
 import { T, rad, clamp, lerp, damp, angDiff } from './scene.js';
 import { INK, GO, BAD, PALE, dist, other, Needle, Thread, SPAN, nominal } from './sim.js';
 import { Vessel } from './vessel.js';
@@ -58,10 +59,10 @@ export class Steady extends Exercise {
     const g = this.st;
     if (this.step < 3) for (const k of 'LR') {
       const on = this.keys().includes(k), p = this.spots[k], inn = dist(this.sim.i[k], p) < this.R;
-      g.ring(p, this.R, on ? INK : 'rgba(20,28,128,.3)', { w: on ? 2.5 : 1.5, fill: on ? 'rgba(255,255,255,.35)' : null });
+      g.ring(p, this.R, on ? INK : LOOK.faint, { w: on ? 2.5 : 1.5, fill: on ? 'rgba(255,255,255,.35)' : null });
       if (on) { g.ring(p, this.R + .1, inn ? GO : INK, { w: 6, frac: this.hold / 5 }); g.label({ ...p, y: p.y - .62 }, k === 'L' ? 'Left tip' : 'Right tip'); }
     } else {
-      const px = this.w * 2 * g.mm; g.line(this.path, 'rgba(255,255,255,.6)', px); g.line(this.path, 'rgba(20,28,128,.4)', 1.5, [5, 6]);
+      const px = this.w * 2 * g.mm; g.line(this.path, LOOK.band, px); g.line(this.path, 'rgba(255,255,255,.55)', 1.5, [5, 6]);
       if (this.i > 0) g.line(this.path.slice(0, this.i + 1), GO, 4); g.dot(this.path[this.i], 6, this.offL ? BAD : GO, '#fff'); g.label(this.path[120], 'End', INK, -28);
     }
   }
@@ -81,12 +82,12 @@ export class Beads extends Exercise {
   static steps = ['Close the forceps on a bead', 'Take it with the needle holder', 'Release it over an empty well'];
   H = 12.5;
   build() {
-    const o = this.o = this.sim.D === 'R' ? 1 : -1, s = this.sim, tray = new T.MeshPhysicalMaterial({ color: 0xf3f1ea, roughness: .35, clearcoat: .5 }), hole = new T.MeshStandardMaterial({ color: 0x2636b8, roughness: .8 });
+    const o = this.o = this.sim.D === 'R' ? 1 : -1, s = this.sim, tray = new T.MeshPhysicalMaterial({ color: LOOK.tray, roughness: .35, clearcoat: .5 }), hole = new T.MeshStandardMaterial({ color: LOOK.hole, roughness: .8 });
     this.r = .4; this.wells = []; this.beads = [];
     for (let i = 0; i < 6; i++) {
       const x = o * (1.7 + (i % 2) * 1.75), y = 2 - Math.floor(i / 2) * 1.75; this.wells.push({ x, y, full: null });
       mesh(s, new T.CylinderGeometry(.74, .8, .3, 40), tray, x, y, .15).rotation.x = Math.PI / 2; mesh(s, new T.TorusGeometry(.62, .12, 14, 44), tray, x, y, .32); mesh(s, new T.CircleGeometry(.56, 36), hole, x, y, .31);
-      const cols = [0xc93a3a, 0xf4f0e6, 0xf0b400, 0xc93a3a, 0xf4f0e6, 0xf0b400], m = mesh(s, new T.SphereGeometry(this.r, 32, 22), new T.MeshPhysicalMaterial({ color: cols[i], roughness: .16, clearcoat: 1 }), 0, 0, 0);
+      const cols = [...LOOK.beads, ...LOOK.beads], m = mesh(s, new T.SphereGeometry(this.r, 32, 22), new T.MeshPhysicalMaterial({ color: cols[i], roughness: .16, clearcoat: 1 }), 0, 0, 0);
       const a = i / 6 * 6.28; this.beads.push({ m, x: -o * 2.7 + Math.cos(a) * 1.15, y: .3 + Math.sin(a) * 1.3, z: this.r, by: null, passed: false, well: null });
     }
     this.drops = 0;
@@ -137,15 +138,15 @@ export class Clock extends Exercise {
   static steps = ['Grip the needle just behind its middle', 'Push the point through the marked eye', 'Let go and take the needle beyond the eye', 'Draw it through and move on'];
   H = 12.5; focus = .6;
   build() {
-    const s = this.sim, o = this.o = s.D === 'R' ? 1 : -1, steel = new T.MeshStandardMaterial({ color: 0xb8bfc3, metalness: 1, roughness: .25 }), base = o > 0 ? rad(208) : rad(-28);
+    const s = this.sim, o = this.o = s.D === 'R' ? 1 : -1, steel = new T.MeshStandardMaterial({ color: LOOK.eye, metalness: 1, roughness: .25 }), base = o > 0 ? rad(208) : rad(-28);
     this.zc = 1.15; this.w = .42; this.n = 0; this.eyes = [0, 22, 42, 18, -8, -30, -45, -22, 0].map((t, i) => {
       const a = rad(90 - i * 40), x = o * Math.cos(a) * 3.7, y = Math.sin(a) * 3.7, yaw = base + o * rad(t), g = new T.Group(); g.position.set(x, y, 0); g.rotation.z = yaw; s.stage.root.add(g);
       const ring = new T.Mesh(new T.TorusGeometry(this.w + .06, .085, 14, 44), steel); ring.rotation.y = Math.PI / 2; ring.scale.y = 1.15; ring.position.z = this.zc; ring.castShadow = true; g.add(ring);
       const post = new T.Mesh(new T.CylinderGeometry(.09, .11, this.zc - this.w - .05, 14), steel); post.rotation.x = Math.PI / 2; post.position.z = (this.zc - this.w - .05) / 2; post.castShadow = true; g.add(post);
-      const foot = new T.Mesh(new T.CylinderGeometry(.3, .34, .16, 28), new T.MeshStandardMaterial({ color: 0x2636b8, roughness: .6 })); foot.rotation.x = Math.PI / 2; foot.position.z = .08; foot.receiveShadow = foot.castShadow = true; g.add(foot);
+      const foot = new T.Mesh(new T.CylinderGeometry(.3, .34, .16, 28), new T.MeshStandardMaterial({ color: LOOK.foot, roughness: .6 })); foot.rotation.x = Math.PI / 2; foot.position.z = .08; foot.receiveShadow = foot.castShadow = true; g.add(foot);
       return { x, y, yaw, z: this.zc, i };
     });
-    this.needle = new Needle(s, 1.75, .15); this.needle.layFlat(0, -1, o > 0 ? rad(60) : rad(75)); this.needle.obj.children[0].material.color.set(0xd3d9e4);
+    this.needle = new Needle(s, 1.75, .15); this.needle.layFlat(0, -1, o > 0 ? rad(60) : rad(75));
     this.thread = new Thread(s, this.needle, 9); this.old = []; this.lastTip = null; this.regrips = 0;
   }
   surf(x, y) { return this.zc; }
@@ -407,10 +408,10 @@ export class Knot extends Exercise {
     const g = this.st, s = this.sim, d = s.i[s.D], n = s.i[s.N]; if (!s.guides) return;
     if (this.phase === 'take') g.ring(this.long.p[Math.round(43 * .5)], .24, INK, { w: 3 });
     if (this.phase === 'wind') {
-      if (this.loops < this.need) { const f = clamp(Math.abs(this.w) / (this.need * 6.28318 - rad(55)), 0, 1); g.ring(d, .85, 'rgba(20,28,128,.3)', { w: 2, dash: [5, 6] }); g.ring(d, .85, GO, { w: 5, frac: f }); }
+      if (this.loops < this.need) { const f = clamp(Math.abs(this.w) / (this.need * 6.28318 - rad(55)), 0, 1); g.ring(d, .85, LOOK.faint, { w: 2, dash: [5, 6] }); g.ring(d, .85, GO, { w: 5, frac: f }); }
       else g.ring(this.tail, .28, GO, { w: 3 });
     }
-    if (this.phase === 'pull') { const L = { x: -1.3, y: -2.15, z: 0 }, R = { x: 1.3, y: -2.15, z: 0 }, at = t => ({ x: lerp(-1.3, 1.3, t / 2), y: -2.15, z: 0 }); g.line([L, R], 'rgba(255,255,255,.8)', 12); g.line([at(.85), at(1.45)], GO, 12); g.dot(at(this.tight), 8, this.tight > 1.45 ? BAD : INK, '#fff'); g.label({ x: 0, y: -2.15 }, 'Tension', INK, 22); }
+    if (this.phase === 'pull') { const L = { x: -1.3, y: -2.15, z: 0 }, R = { x: 1.3, y: -2.15, z: 0 }, at = t => ({ x: lerp(-1.3, 1.3, t / 2), y: -2.15, z: 0 }); g.line([L, R], LOOK.band, 12); g.line([at(.85), at(1.45)], GO, 12); g.dot(at(this.tight), 8, this.tight > 1.45 ? BAD : INK, '#fff'); g.label({ x: 0, y: -2.15 }, 'Tension', INK, 22); }
   }
   report() { const t = this.throws, alt = t.every((q, i) => !i || q.dir !== t[i - 1].dir); return { rows: [['Knot', alt ? 'Square, lies flat' : 'Granny, can slip'], ['Turns in each throw', t.map(q => q.loops).join(', ') + ' (aim 2, 1, 1)'], ['Peak tension', t.map(q => q.max > 1.45 ? 'high' : 'good').join(', ')]], tips: [!alt && 'Wind the thread the opposite way on every throw.', t.some(q => q.max > 1.45) && 'Stop as soon as the edges meet. A tight knot cuts off blood supply to the wall.', this.sim.metrics.count('letgo') > 0 && 'Keep both ends in the jaws until the throw sits down.'] }; }
 }

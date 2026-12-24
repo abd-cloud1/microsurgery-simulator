@@ -63,10 +63,10 @@ Video is processed in the browser and is never uploaded or stored. The site make
 
 ## Citing and reuse
 
-Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.2.0. See `CITATION.cff`.
+Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.3.0. See `CITATION.cff`.
 
 © Abdullah Itayem. All rights reserved.
 
 ## Third-party parts
 
-[three.js](https://threejs.org) 0.187 (MIT) and [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) 0.10.21 with its hand landmark model (Apache 2.0). See `vendor/NOTICE.md`. The Barlow typefaces are under the SIL Open Font License, in `fonts/OFL.txt`.
+[three.js](https://threejs.org) 0.187 (MIT) and [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) 0.10.21 with its hand landmark model (Apache 2.0). See `vendor/NOTICE.md`. The Barlow and Marcellus typefaces are under the SIL Open Font License, in `fonts/`.
