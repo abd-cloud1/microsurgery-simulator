@@ -24,4 +24,4 @@
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
     THE SOFTWARE.
 
-`vision_bundle.js`, `vision_wasm_internal.*` and `../model/*.tflite`: MediaPipe Tasks Vision 0.10.21 and the MediaPipe hand landmarker model, Copyright The MediaPipe Authors, Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+`vision_bundle.js`, `vision_wasm_internal.*` and `../model/*.json`: MediaPipe Tasks Vision 0.10.21 and the MediaPipe hand landmarker model, Copyright The MediaPipe Authors, Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0

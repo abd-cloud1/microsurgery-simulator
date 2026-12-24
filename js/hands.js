@@ -28,12 +28,14 @@ function bundle(files) {
   const all = [...out, ...dir, new Uint8Array(e.buffer)], res = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let o = 0; for (const p of all) { res.set(p, o); o += p.length; } return res;
 }
 
-const TOTAL = 9574032 + 2339878 + 5478949;
+// The networks are stored as base64 text, because some hosts refuse to serve .tflite files.
+const unpack = b => Uint8Array.from(atob(JSON.parse(new TextDecoder().decode(b)).base64), c => c.charCodeAt(0));
+const TOTAL = 9574032 + 3119946 + 7305384;
 let landmarker = null;
 export async function loadTracker(onProgress) {
   if (landmarker) return landmarker; let got = 0; const tick = n => { got += n; onProgress?.(Math.min(1, got / TOTAL)); };
-  const [lib, wasm, a, b] = await Promise.all([import('../vendor/vision_bundle.js'), fetchBytes(at('../vendor/vision_wasm_internal.wasm'), tick), fetchBytes(at('../model/hand_detector.tflite'), tick), fetchBytes(at('../model/hand_landmarks_detector.tflite'), tick)]);
-  const model = bundle([['hand_detector.tflite', a], ['hand_landmarks_detector.tflite', b]]);
+  const [lib, wasm, a, b] = await Promise.all([import('../vendor/vision_bundle.js'), fetchBytes(at('../vendor/vision_wasm_internal.wasm'), tick), fetchBytes(at('../model/hand_detector.json'), tick), fetchBytes(at('../model/hand_landmarks_detector.json'), tick)]);
+  const model = bundle([['hand_detector.tflite', unpack(a)], ['hand_landmarks_detector.tflite', unpack(b)]]);
   const files = { wasmLoaderPath: at('../vendor/vision_wasm_internal.js'), wasmBinaryPath: URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' })) };
   const make = delegate => lib.HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: model.slice(), delegate }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5 });
   try { landmarker = await make('GPU'); } catch (e) { landmarker = await make('CPU'); }
