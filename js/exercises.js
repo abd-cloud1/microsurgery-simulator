@@ -1,11 +1,11 @@
-// The six exercises. Each one builds its props, reacts to the instruments and reports what happened.
+// The first six exercises, and the stitching shared by all others. Each exercise builds its props, reacts to the instruments and reports what happened.
 import { LOOK } from './theme.js';
 import { T, rad, clamp, lerp, damp, angDiff } from './scene.js';
 import { INK, GO, BAD, PALE, dist, other, Needle, Thread, SPAN, nominal } from './sim.js';
 import { Vessel } from './vessel.js';
 import { Rope } from './rope.js';
 
-const deg = a => Math.abs(a) * 180 / Math.PI, avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0, f2 = v => v.toFixed(2);
+const deg = a => Math.abs(a) * 180 / Math.PI, avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0, f2 = v => v.toFixed(2), span = (a, b, n = 2) => a.toFixed(n) === b.toFixed(n) ? a.toFixed(n) : `${a.toFixed(n)} to ${b.toFixed(n)}`;
 const mesh = (sim, geo, mat, x, y, z, parent) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; (parent || sim.stage.root).add(m); return m; };
 
 class Exercise {
@@ -14,6 +14,7 @@ class Exercise {
   flash(text) { this.note = { text, t: 2.6 }; }
   coach(dt) { if (this.note && (this.note.t -= dt) <= 0) this.note = null; }
   progress() { return 0; }
+  get shown() { return this.step; } // which line of the step list is lit
   want() { return null; } // the hand this step needs, for people steering one instrument at a time
   letGo(i) { i.hold = null; i.zt = null; }
 }
@@ -194,115 +195,143 @@ export class Clock extends Exercise {
   report() { const m = this.sim.metrics; return { rows: [['Eyes threaded', '9 of 9'], ['Rim strikes', String(m.count('rim'))], ['Seconds per eye', (m.time / 9).toFixed(1)]], tips: [m.count('rim') > 1 && 'Turn the needle to face the eye before you move forward. Most rim strikes come from correcting the angle too late.', m.count('tip') > 0 && 'Take the needle behind its point on the far side. Gripping the point blunts it.'] }; }
 }
 function gripZone(ex) { // shows where to take the needle once its point is out
-  const nd = ex.needle, p = nd.pass; if (!p || nd.by && !(p.th > .55) || p.front && nd.by) return; if (p.th - .16 * SPAN < p.tc) return;
-  const a = nd.seen(.17); ex.st.ring(a, .12 * ex.sim.k, GO, { w: 3 });
+  const nd = ex.needle, p = nd.pass, u = nd.showing(); if (!u || nd.by && (p.front || p.th < p.tc + .3)) return;
+  const a = nd.seen(u); ex.st.ring(a, .12 * ex.sim.k, GO, { w: 3 });
 }
 
-/* 4 and 6 ─ stitches in a divided vessel */
-class Suturing extends Exercise {
+/* Stitches of every kind: in a vessel, a nerve, a glove or a skin pad. The tissue is an object with one shared set of methods. */
+export class Suturing extends Exercise {
+  tissue() { const c = this.cfg, o = this.o; return new Vessel(this.sim, { R: c.R, gap: c.gap, tilt: o * rad(28), len: c.H * 1.1, clampAt: c.H * .36 }); }
   build() {
-    const s = this.sim, o = this.o = s.D === 'R' ? 1 : -1, c = this.cfg; this.H = c.H;
-    this.v = new Vessel(s, { R: c.R, gap: c.gap, tilt: o * rad(28), len: c.H * 1.1, clampAt: c.H * .36 });
-    this.focus = c.R * 2; s.stage.setView(c.H, c.R * 1.6, true);
-    this.needle = new Needle(s, c.nr, c.nt); this.ideal = c.nt * 3; this.pend = null; this.recs = []; this.i = 0; this.hold = 0; this.set = 0; this.reload();
+    const s = this.sim, c = this.cfg; this.o = s.D === 'R' ? 1 : -1; this.H = c.H; this.i = 0; this.k = 0;
+    this.v = this.tissue(); this.focus = this.v.focus * 1.25; s.stage.setView(c.H, this.v.focus, true);
+    this.needle = new Needle(s, c.nr, c.nt); this.ideal = c.aim || c.nt * 3; this.pend = null; this.recs = []; this.hold = 0; this.set = 0; this.reload();
   }
   reload() {
-    this.thread?.remove(); const c = this.cfg, k = this.needle.by, o = this.o;
-    if (k && k.k === this.sim.D) this.needle.u = .57; else this.needle.layFlat(o * c.H * .16, -c.H * .27, o > 0 ? rad(60) : rad(75));
-    this.needle.first = true; this.needle.update(0); this.thread = new Thread(this.sim, this.needle, c.H * .74);
+    this.thread?.remove(); const c = this.cfg, nd = this.needle, k = nd.by, o = this.o, x = o * c.H * .16, y = -c.H * .27;
+    if (k && k.k === this.sim.D) { nd.u = c.grip || .57; nd.rel = nominal(k.k); nd.back = false; } else nd.layFlat(x, y, o > 0 ? rad(60) : rad(75), this.v.surf(x, y));
+    nd.first = true; nd.update(0); this.thread = new Thread(this.sim, nd, c.H * .74);
   }
   surf(x, y) { return this.v.surf(x, y); }
   floorAt(x, y) { return this.v.surf(x, y); }
   restZ(i) { return this.v.surf(i.x, i.y) + .02 * this.H; }
   site() { return this.cfg.sites[this.i]; }
+  // The pass to make now: side 0 means either side will do. A stitch can take several passes with the same thread.
+  plan() { return { side: 0, aim: this.ideal, y: this.v.siteY(this.site()) }; }
+  passes() { return 1; }
+  backhand() { const q = this.plan(); return !!q.side && q.side !== this.o; }
   want() { return this.tying || this.flowing !== undefined ? null : this.sim.D; }
   letGo(i) { this.needle.release(i); }
   onClose(i) { if (!this.tying) this.needle.grab(i); }
   onOpen(i) { this.needle.release(i); }
-  frame() { // the needle in the vessel's own frame
+  frame() { // the needle in the tissue's own frame
     const nd = this.needle, t = this.v.to(nd.tip), a = angDiff(nd.yaw, this.v.tilt), side = Math.sign(t.s) || 1; const toward = -side * Math.cos(a) > 0; return { ...t, side, a: side > 0 ? angDiff(a, Math.PI) : a, toward };
   }
+  prelude() { return false; } // work to do before the first stitch
   update(dt) {
     this.coach(dt); const s = this.sim, nd = this.needle, v = this.v, c = this.cfg; v.update(dt); nd.update(dt);
     if (this.flowing !== undefined) return this.flow(dt);
-    if (this.tying) { this.tying -= dt; this.hint = 'Your assistant ties and cuts the suture.'; if (this.tying <= 0) { this.tying = 0; this.next(); } return; }
+    if (this.tying) { this.tying -= dt; this.hint = this.tieText || 'Your assistant ties and cuts the suture.'; if (this.tying <= 0) { this.tying = 0; this.tieText = ''; this.next(); } return; }
+    if (this.prelude(dt)) return;
     if (nd.pass) { this.driving(dt); return; } v.press(0, 0, 0);
     if (this.pend) { this.pulling(dt); return; }
-    if (!nd.by) { this.step = 0; this.hold = 0; this.hint = 'Close the needle holder on the needle, just behind its middle.'; return; }
+    const q = this.plan(), turn = 'Let go and take the needle again. The holder turns it round for the way back.';
+    if (!nd.by) { this.step = 0; this.hold = 0; this.hint = this.note?.text || (q.side && this.backhand() ? 'Take the needle again, just behind its middle. The holder turns it round for the way back.' : 'Close the needle holder on the needle, just behind its middle.'); return; }
     // Needle in hand, looking for an entry point
-    const f = this.frame(), bite = Math.abs(f.s) - c.gap / 2, on = Math.abs(f.y) < c.R * .93 && bite > .02 * c.H * .3 && bite < this.ideal * 7; this.step = 1; this.fr = f; this.bite = bite;
+    const f = this.frame(), g = v.gapAt(f.y), bite = Math.abs(f.s) - g / 2, on = Math.abs(f.y) < v.half && bite > .006 * c.H && bite < q.aim * 7; this.step = 1; this.fr = f; this.bite = bite;
     const tp = nd.tip, still = this.lt && dist(tp, this.lt) < c.H * .022; if (!still) this.lt = tp; let why = ''; // still = staying near one spot, so hand and camera jitter do not reset it
     if (nd.by.k !== s.D) why = 'Pass the needle to the needle holder.';
+    else if (nd.back !== this.backhand()) why = nd.back ? 'Let go and take the needle again, so that it points forward.' : turn;
     else if (nd.u < .4) why = 'Held too near its point. Put it down and grip it just behind the middle.';
     else if (nd.u > .9) why = 'Held too near the thread. Put it down and grip it closer to the middle.';
-    else if (v.turning) why = 'Wait for the clamp to turn.';
+    else if (v.turning) why = 'Wait until it has turned.';
+    else if (on && q.side && f.side !== q.side) why = q.side === this.o ? 'Start on the marked side.' : 'This pass goes the other way. Start on the marked side.';
     else if (on && (!f.toward || deg(f.a) > 65)) why = 'Turn the needle to point across the gap.';
     if (on && !why && still) { this.hold += dt; v.press(f.s, f.y, clamp(this.hold / .7, 0, 1)); } else this.hold = 0;
-    this.hint = this.note?.text || why || (on ? this.hold > .05 ? 'Hold still. The point is going in.' : 'Stop over your entry point and hold still.' : 'Bring the point over the vessel wall, just beside the cut edge.');
-    if (this.hold > .7) this.puncture(f, bite);
+    this.hint = this.note?.text || why || (on ? this.hold > .05 ? 'Hold still. The point is going in.' : 'Stop over your entry point and hold still.' : this.where);
+    if (this.hold > .7) this.puncture(f, bite, g, q.aim);
   }
-  puncture(f, bite) {
-    const nd = this.needle, v = this.v, c = this.cfg, e = nd.tip, th = v.angleAt(f.y); this.hold = 0; e.z = v.top(f.s, f.y);
-    this.cur = { side: f.side, in: bite, thIn: th, y: f.y, a: f.a, out: Math.max(.03 * this.ideal, 2 * this.ideal - bite), helped: false };
-    nd.enter(e, () => (this.cur.in + c.gap + this.cur.out) / Math.max(.35, Math.cos(this.cur.a)));
+  within = 5; // how far from the edge the forceps still count as steadying it, in bites
+  where = 'Bring the point over the vessel wall, just beside the cut edge.'; lost = 'Take the needle again behind the vessel wall.'; far = 'Take the needle on the far side, behind its point.';
+  puncture(f, bite, g, aim) {
+    const nd = this.needle, v = this.v, e = nd.tip, th = v.angleAt(f.y); this.hold = 0; e.z = v.top(f.s, f.y);
+    this.cur = { side: f.side, in: bite, thIn: th, y: f.y, a: f.a, gap: g, aim, out: Math.max(.03 * aim, 2 * aim - bite), helped: false };
+    nd.enter(e, () => (this.cur.in + g + this.cur.out) / Math.max(.35, Math.cos(this.cur.a)), v.rise && (() => v.rise(this.cur, e.z)));
   }
   driving(dt) {
-    const s = this.sim, nd = this.needle, p = nd.pass, c = this.cfg, cur = this.cur, v = this.v, n = s.i[s.N]; this.step = p.front ? 3 : 2;
+    const s = this.sim, nd = this.needle, p = nd.pass, c = this.cfg, cur = this.cur, v = this.v, n = s.i[s.N], g = cur.gap; this.step = p.front ? 3 : 2;
     if (!p.out) { // forceps on the far edge decide where the needle comes out
-      const q = v.to(n), far = -cur.side * q.s - c.gap / 2, line = cur.y + Math.tan(cur.a) * (q.s - cur.side * (cur.in + c.gap / 2)); cur.helped = n.live && n.hold !== nd && far > .02 * c.H * .2 && far < this.ideal * 5 && Math.abs(q.y - line) < c.R * .4;
-      cur.out = damp(cur.out, cur.helped ? far : Math.max(.03 * this.ideal, 2 * this.ideal - cur.in), 10, dt); v.press(-cur.side * (c.gap / 2 + cur.out), line, .8);
-      if (!cur.torn && p.max > .075) { cur.torn = true; s.lapse('tear', 'Needle dragged sideways and tore the wall'); }
+      const q = v.to(n), far = -cur.side * q.s - g / 2, line = cur.y + Math.tan(cur.a) * (q.s - cur.side * (cur.in + g / 2)); cur.helped = n.live && n.hold !== nd && far > .004 * c.H && far < cur.aim * this.within && Math.abs(q.y - line) < v.near;
+      cur.out = damp(cur.out, cur.helped ? far : Math.max(.03 * cur.aim, 2 * cur.aim - cur.in), 10, dt); v.press(-cur.side * (g / 2 + cur.out), line, .8);
+      if (!cur.torn && p.max > .075) { cur.torn = true; s.lapse('tear', this.tearText); }
     } else v.press(0, 0, 0);
     const enough = p.th > p.tc + .5;
-    this.hint = this.note?.text || (nd.by ? p.front ? 'Follow the curve and draw the needle out.' : p.stuck && !p.out ? 'The holder has reached the wall. Let go and grip the needle further back.' : p.lat > .045 ? 'Straight ahead. You are pulling the wall sideways.' : p.out ? enough || p.stuck ? 'Enough is through. Let go, then take the needle on the far side.' : 'The point is out. Push a little further.' : cur.helped ? 'Good support. Push along the curve of the needle.' : 'Push along the curve. Hold the forceps on the far edge to steady it.' : p.out ? 'Take the needle on the far side, behind its point.' : 'Take the needle again behind the vessel wall.');
+    this.hint = this.note?.text || (nd.by ? p.front ? 'Follow the curve and draw the needle out.' : p.stuck && !nd.showing() ? 'The holder has reached the tissue. Let go and grip the needle further back.' : p.lat > .045 ? 'Straight ahead. You are pulling sideways.' : p.out ? enough || p.stuck ? 'Enough is through. Let go, then take the needle on the far side.' : 'The point is out. Push a little further.' : cur.helped ? 'Good support. Push along the curve of the needle.' : 'Push along the curve. Hold the forceps on the far edge to steady it.' : nd.showing() ? this.far : this.lost);
   }
-  onWithdraw() { this.sim.lapse('repunct', 'Needle backed out: an extra hole in the wall'); this.lt = null; }
+  tearText = 'Needle dragged sideways and tore the wall';
+  onWithdraw() { this.sim.lapse('repunct', 'Needle backed out: an extra hole'); this.lt = null; }
   onThrough(nd, p) {
-    const cur = this.cur, v = this.v, yo = clamp(v.to(p.exit).y, -.98 * this.cfg.R, .98 * this.cfg.R); cur.thOut = v.angleAt(yo); cur.theta = cur.thIn + angDiff(cur.thOut, cur.thIn) / 2;
-    this.thread.through({ ...p.entry }, { ...p.exit }); this.pend = cur; this.set = 0;
+    const cur = this.cur, v = this.v, m = v.half * 1.05, yo = clamp(v.to(p.exit).y, -m, m); cur.thOut = v.angleAt(yo); cur.theta = cur.thIn + angDiff(cur.thOut, cur.thIn) / 2; cur.yo = yo;
+    this.thread.through({ ...p.entry }, { ...p.exit }); this.pend = cur; this.set = 0; this.tight = false;
   }
   band() { return [this.H * .13, this.H * .42]; }
   pulling(dt) {
     const t = this.thread, [lo, hi] = this.band(); this.step = 3;
-    if (t.tail < this.H * .05) { this.sim.lapse('pull', 'Thread pulled right out of the vessel'); t.free(); this.pend = null; this.flash('The thread came out. Place the stitch again.'); return; }
-    if (t.tail < hi) { this.hint = 'Stop there and hold. That tail is right for the knot.'; this.set = t.sliding < this.H * .05 ? this.set + dt : 0; if (this.set > .8) this.tie(t.tail < lo); }
+    if (t.leg) { // a later pass: draw the loop on the surface down until it lies flat
+      const f = t.pulled / t.need; if (f > 1.75 && !this.tight) { this.tight = true; this.sim.lapse('tight', 'Pulled too tight: the edges bunch up'); }
+      if (f >= .97) { this.hint = f > 1.4 ? 'That is tight enough. Ease off and hold.' : 'The loop lies flat. Hold it there.'; this.set = t.sliding < this.H * .05 ? this.set + dt : 0; if (this.set > .5) this.done1(); }
+      else { this.set = 0; this.hint = this.needle.by ? 'Draw the thread through until the loop lies flat.' : 'Pick up the needle and draw the loop flat.'; } return;
+    }
+    if (t.tail < this.H * .05) { this.sim.lapse('pull', 'Thread pulled right out'); t.free(); this.pend = null; this.k = 0; this.flash('The thread came out. Place the stitch again.'); return; }
+    if (t.tail < hi) { this.hint = 'Stop there and hold. That tail is right for the knot.'; this.set = t.sliding < this.H * .05 ? this.set + dt : 0; if (this.set > .8) { if (t.tail < lo) this.sim.lapse('tail', 'Tail left too short to tie'); this.done1(); } }
     else { this.set = 0; this.hint = this.needle.by ? 'Draw the thread through until the short tail is inside the mark.' : 'Pick up the needle and draw the thread through.'; }
   }
-  tie(short) {
-    const r = this.pend, s = this.sim, id = this.ideal; this.pend = null; if (short) s.lapse('tail', 'Tail left too short to tie');
-    r.angle = deg(r.a); r.ok = true; const bad = (c, t) => { s.lapse(c, t); r.ok = false; };
-    if (r.in > id * 2 || r.out > id * 2) bad('wide', 'Bite too wide'); if (r.in < id * .42 || r.out < id * .42) bad('shallow', 'Bite too close to the edge');
-    if (Math.abs(r.in - r.out) > id * .84) bad('uneven', 'Bites unequal on the two sides'); if (r.angle > 38) bad('oblique', 'Oblique stitch'); if (r.torn) r.ok = false;
-    this.recs.push(r); this.v.addStitch(r); this.thread.lead?.remove(); this.thread.lead = null; this.thread.rope.mesh.visible = false; this.tying = 1.3; this.flash(r.ok ? 'Good stitch.' : 'Stitch placed. Check the notes at the end.');
-    if (this.needle.by) { const i = this.needle.by; if (i.k !== s.D) { this.needle.drop(); } }
+  // One pass is finished: note how it was placed, then go on to the next pass or tie.
+  done1() {
+    const r = this.pend; this.pend = null; this.judge(r); this.recs.push(r); this.thread.drawn(); this.lt = null; this.k++;
+    if (this.k < this.passes()) { this.flash(r.ok ? 'Good. Now the way back.' : 'Now the way back.'); return; } this.tie(r);
   }
-  next() { this.i++; if (this.i >= this.cfg.sites.length) { this.finishUp(); return; } if (this.cfg.turn) this.v.rollTo = this.v.roll + angDiff(-this.site(), this.v.roll); this.reload(); this.lt = null; }
+  words = { wide: 'Bite too wide', shallow: 'Bite too close to the edge' };
+  judge(r) {
+    const s = this.sim, id = r.aim; r.angle = deg(r.a); r.ok = true; const bad = (c, t) => { s.lapse(c, t); r.ok = false; };
+    if (r.in > id * 2 || r.out > id * 2) bad('wide', this.words.wide); if (r.in < id * .42 || r.out < id * .42) bad('shallow', this.words.shallow);
+    if (Math.abs(r.in - r.out) > id * .84) bad('uneven', 'Bites unequal on the two sides'); if (r.angle > 38) bad('oblique', 'Oblique stitch'); if (r.torn || this.tight) r.ok = false;
+  }
+  tie(r) {
+    this.v.addStitch(r); this.hideThread(); this.tying = 1.3; this.flash(r.ok ? 'Good stitch.' : 'Stitch placed. Check the notes at the end.');
+    if (this.needle.by && this.needle.by.k !== this.sim.D) this.needle.drop();
+  }
+  hideThread() { const t = this.thread; t.lead?.remove(); t.lead = null; for (const g of t.legs) g.rope.remove(); t.legs = []; t.rope.mesh.visible = false; }
+  next() { this.i++; this.k = 0; if (this.i >= this.cfg.sites.length) { this.finishUp(); return; } this.turnTo(); this.reload(); this.lt = null; }
+  turnTo() { if (this.cfg.turn) this.v.rollTo = this.v.roll + angDiff(-this.site(), this.v.roll); }
   finishUp() { this.done = true; }
   after(dt) { this.v.update(dt); this.needle.update(dt); }
   sync(dt) { if (this.thread && !this.tying && this.flowing === undefined) this.thread.update(dt, (x, y) => this.v.surf(x, y)); }
-  progress() { return Math.min(1, (this.i + (this.pend ? .75 : this.needle.pass ? .4 : 0)) / this.cfg.sites.length); }
+  progress() { return Math.min(1, (this.i + (this.k + (this.pend ? .75 : this.needle.pass ? .4 : 0)) / this.passes()) / this.cfg.sites.length); }
   draw() {
-    const g = this.st, c = this.cfg, v = this.v, id = this.ideal, nd = this.needle; if (this.flowing !== undefined || this.tying) return;
+    const g = this.st, c = this.cfg, v = this.v, nd = this.needle; if (this.flowing !== undefined || this.tying) return; const q = this.plan(), id = q.aim;
     if (this.sim.guides && !this.pend && !nd.pass && !v.turning) {
-      const y = Math.sin(this.site() + v.roll) * c.R; for (const s of [-1, 1]) { const p = v.from(s * (c.gap / 2 + id), y); g.ring(p, id * .42, INK, { w: 2, fill: PALE }); g.dot(p, 2.5, INK); }
-      g.line([v.from(-(c.gap / 2 + id * .55), y), v.from(c.gap / 2 + id * .55, y)], INK, 1.5, [4, 5]);
+      const e = v.gapAt(q.y) / 2, r = Math.min(id * .42, .022 * c.H); for (const s of [-1, 1]) { const p = v.from(s * (e + id), q.y), go = !q.side || s === q.side; g.ring(p, r, INK, { w: 2, fill: go ? PALE : null }); if (go) g.dot(p, 2.5, INK); }
+      const a = q.side || 1; g.line([v.from(a * (e + id - r), q.y), v.from(-a * (e + id - r), q.y)], INK, 1.5, [4, 5]);
     }
-    if (nd.by && !nd.pass && !this.pend) { const t = nd.seen(0); if (this.hold > .02) g.ring(t, id * .75, GO, { w: 5, frac: this.hold / .7 }); else g.ring(t, id * .3, 'rgba(255,255,255,.9)', { w: 1.5 }); }
+    if (nd.by && !nd.pass && !this.pend) { const t = nd.seen(0); if (this.hold > .02) g.ring(t, Math.min(id * .75, .03 * c.H), GO, { w: 5, frac: this.hold / .7 }); else g.ring(t, Math.min(id * .3, .013 * c.H), 'rgba(255,255,255,.9)', { w: 1.5 }); }
     if (nd.pass && this.sim.guides) { const p = nd.pass; if (!p.out) g.dot(p.exit, 5, this.cur.helped ? GO : INK, '#fff'); gripZone(this); }
     if (this.pend && this.sim.guides) {
-      const R = c.H * .31, a = v.from(this.pend.side * (c.gap / 2 + this.pend.in), this.pend.y), [lo, hi] = this.band(), k = clamp((this.thread.total - this.thread.tail) / (this.thread.total - (lo + hi) / 2), 0, 1);
-      g.ring({ ...a }, .055 * c.H, this.thread.tail < hi ? GO : INK, { w: 6, frac: k });
+      const t = this.thread, cur = this.pend, a = t.leg ? t.leg.b : v.from(cur.side * (cur.gap / 2 + cur.in), cur.y), [lo, hi] = this.band(), k = t.leg ? clamp(t.pulled / t.need, 0, 1) : clamp((t.total - t.tail) / (t.total - (lo + hi) / 2), 0, 1);
+      g.ring({ ...a }, .055 * c.H, (t.leg ? k >= .97 : t.tail < hi) ? GO : INK, { w: 6, frac: k });
     }
   }
   table() { return { head: ['Stitch', 'Entry bite', 'Exit bite', 'Angle off square'], rows: this.recs.map((r, i) => [String(i + 1), `${f2(r.in)} mm`, `${f2(r.out)} mm`, `${r.angle.toFixed(0)}°`, r.ok]) }; }
+  biteTip = `A bite of about three needle widths is`;
   baseTips() {
     const r = this.recs, m = this.sim.metrics, id = this.ideal; return [
-      m.count('wide') > 0 && `Enter closer to the edge. A bite of about three needle widths is ${f2(id)} mm here.`, m.count('shallow') > 0 && `Enter a little further from the edge, about ${f2(id)} mm, so the thread has enough wall to hold.`,
+      m.count('wide') > 0 && `Enter closer to the edge. ${this.biteTip} ${f2(id)} mm here.`, m.count('shallow') > 0 && `Enter a little further from the edge, about ${f2(id)} mm, so the thread has enough tissue to hold.`,
       m.count('uneven') > 0 && 'Rest the forceps on the far edge where you want the needle to come out. That sets the exit bite.', avg(r.map(q => q.angle)) > 12 && 'Turn the needle square to the cut edge before you go in. The hand turns, not the wrist position.',
-      m.count('tear') > 0 && 'Drive by rolling the needle along its curve. Do not push the holder sideways.', m.count('repunct') > 0 && 'Settle on the entry point before you stop. Every extra hole can leak.', m.count('pull') > 0 && 'Watch the short tail, not the needle, while you draw the thread through.', m.count('tip') > 0 && 'Take the needle behind its point. Gripping the point blunts it.'];
+      m.count('tear') > 0 && 'Drive by rolling the needle along its curve. Do not push the holder sideways.', m.count('repunct') > 0 && 'Settle on the entry point before you stop. Every extra hole weakens the edge.', m.count('pull') > 0 && 'Watch the short tail, not the needle, while you draw the thread through.', m.count('tight') > 0 && 'Stop pulling as soon as the loop lies flat. Tight loops cut off the blood supply to the edges.', m.count('tip') > 0 && 'Take the needle behind its point. Gripping the point blunts it.'];
   }
 }
-const STEPS = ['Grip the needle just behind its middle', 'Hold the point still over the entry spot', 'Push along the curve until the point is out', 'Take it on the far side and draw the thread through'];
+export { deg, avg, f2, span, mesh, Exercise, gripZone };
+export const STEPS = ['Grip the needle just behind its middle', 'Hold the point still over the entry spot', 'Push along the curve until the point is out', 'Take it on the far side and draw the thread through'];
 export class Stitch extends Suturing {
   static id = 'stitch'; static title = 'Single stitch'; static mag = 25; static steps = STEPS;
   static goal = 'Place three stitches across a 2 mm vessel. Go in square to the edge, with a bite of three needle widths on each side.';
@@ -324,7 +353,7 @@ export class Anastomosis extends Suturing {
     this.v.flow(dt, t); this.v.rollTo = this.v.roll + (t > 1.4 ? .5 : 0); if (t > 1.6 && !this.leaked) { this.leaked = true; for (const q of this.gaps) if (q.leak !== undefined) this.v.leak(q.leak); } if (t > 9) this.done = true;
   }
   after(dt) { this.v.update(dt); }
-  report() { const r = this.recs, gs = this.gaps.filter(q => q.g).map(q => deg(q.g)); return { rows: [['Flow test', this.holes ? `Leaks in ${this.holes} ${this.holes > 1 ? 'places' : 'place'}` : 'Open, no leak'], ['Clean stitches', `${r.filter(q => q.ok).length} of ${r.length}`], ['Spacing', `${Math.min(...gs).toFixed(0)}° to ${Math.max(...gs).toFixed(0)}° (aim 45°)`], ['Average bite', `${f2(avg(r.flatMap(q => [q.in, q.out])))} mm (aim ${f2(this.ideal)})`]], table: this.table(), tips: [this.sim.metrics.count('space') > 0 && 'Place opposite stitches first, then halve each remaining gap. It keeps the spacing even.', ...this.baseTips()] }; }
+  report() { const r = this.recs, gs = this.gaps.filter(q => q.g).map(q => deg(q.g)); return { rows: [['Flow test', this.holes ? `Leaks in ${this.holes} ${this.holes > 1 ? 'places' : 'place'}` : 'Open, no leak'], ['Clean stitches', `${r.filter(q => q.ok).length} of ${r.length}`], ['Spacing', `${span(Math.min(...gs), Math.max(...gs), 0)}° (aim 45°)`], ['Average bite', `${f2(avg(r.flatMap(q => [q.in, q.out])))} mm (aim ${f2(this.ideal)})`]], table: this.table(), tips: [this.sim.metrics.count('space') > 0 && 'Place opposite stitches first, then halve each remaining gap. It keeps the spacing even.', ...this.baseTips()] }; }
 }
 
 /* 5 ─ instrument tie: a double throw, then two single throws in alternating directions */
@@ -416,4 +445,3 @@ export class Knot extends Exercise {
   report() { const t = this.throws, alt = t.every((q, i) => !i || q.dir !== t[i - 1].dir); return { rows: [['Knot', alt ? 'Square, lies flat' : 'Granny, can slip'], ['Turns in each throw', t.map(q => q.loops).join(', ') + ' (aim 2, 1, 1)'], ['Peak tension', t.map(q => q.max > 1.45 ? 'high' : 'good').join(', ')]], tips: [!alt && 'Wind the thread the opposite way on every throw.', t.some(q => q.max > 1.45) && 'Stop as soon as the edges meet. A tight knot cuts off blood supply to the wall.', this.sim.metrics.count('letgo') > 0 && 'Keep both ends in the jaws until the throw sits down.'] }; }
 }
 
-export const EXERCISES = [Steady, Beads, Clock, Stitch, Knot, Anastomosis];

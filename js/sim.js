@@ -13,14 +13,15 @@ export class Sim {
   constructor(stage) { this.stage = stage; this.guides = true; this.handed = 'R'; this.ex = null; }
   get D() { return this.handed; } get N() { return other(this.handed); }
   start(ex) {
-    this.stage.clear(); this.ex = ex; this.H = ex.H; this.k = (ex.H / 5) ** .75; this.metrics = new Metrics(); this.started = this.ended = false; this.settle = 0;
+    this.stage.clear(); this.aside = false; this.ex = ex; this.H = ex.H; this.k = (ex.H / 5) ** .75; this.metrics = new Metrics(); this.started = this.ended = false; this.settle = 0;
     const h = this.H, p = { L: { x: -.24 * h, y: -.14 * h }, R: { x: .24 * h, y: -.14 * h } };
     this.i = {}; for (const k of 'LR') {
       this.i[k] = { k, ...p[k], z: .1 * h, hx: p[k].x, hy: p[k].y, ox: 0, oy: 0, yaw: BASE[k], roll: 0, gap: 1, closed: false, live: true, hold: null, lock: false, v: 0, zt: null };
-      this.stage.inst[k].setKind(k === this.D);
+      this.tool(k, ex.constructor.tools?.[k === this.D ? 'D' : 'N'] || (k === this.D ? 'holder' : 'forceps'));
     }
     this.stage.setView(h, ex.focus || 0, true); ex.sim = this; ex.build(); this.startPos = p; return p;
   }
+  tool(k, kind) { this.stage.inst[k].setKind(kind); this.i[k].kind = kind; }
   // cmds: {L,R} each {live,x,y,roll,closed,grip} in millimetres
   update(dt, cmds) {
     const ex = this.ex; if (!ex) return;
@@ -54,8 +55,8 @@ export class Sim {
   drawInst(i, dt) {
     const ex = this.ex, z = i.zt ?? ex.restZ?.(i) ?? .05 * this.H; i.z = damp(i.z, z, 16, dt);
     const open = i.hold ? i.holdGap ?? .06 : i.closed ? .02 : .42; i.gap = damp(i.gap, open, 22, dt);
-    this.stage.inst[i.k].pose(i.x, i.y, i.z, i.yaw, i.gap, this.k);
-    this.stage.inst[i.k].obj.visible = i.live || !this.camera;
+    i.spin = damp(i.spin || 0, ex.spin?.(i) || 0, 10, dt); this.stage.inst[i.k].pose(i.x, i.y, i.z, i.yaw, i.gap, this.k, i.spin);
+    this.stage.inst[i.k].obj.visible = !this.aside && (i.live || !this.camera);
   }
   lapse(code, text) { this.metrics.lapse(code, text); this.onLapse?.(text); }
 }
@@ -79,7 +80,7 @@ export class Needle {
 
   // Try to take hold of the needle with instrument i. Returns true when it is caught.
   grab(i) {
-    if (this.by === i) return true; let best = null; const reach = .24 * this.sim.k;
+    if (this.by === i) return true; let best = null; const reach = Math.max(.24 * this.sim.k, .034 * this.sim.H);
     for (let u = 0; u <= 1.0001; u += .02) {
       if (this.pass) { const a = this.pass.th - u * SPAN; if (Math.abs(a) < this.pass.tc + .04) continue; }
       const p = this.at(u), d = dist(p, i); if (d < reach && (!best || d < best.d)) best = { u, d };
@@ -90,7 +91,8 @@ export class Needle {
     if (this.pass) this.lockOn(i);
     else {
       // The needle holder squares the needle to its jaws; the forceps keep it at the angle they found it.
-      this.rel = i.k === this.sim.D ? nominal(i.k) : this.state === 'flat' ? nominal(i.k) : angDiff(this.yaw, i.yaw);
+      this.back = i.k === this.sim.D && !!this.sim.ex.backhand?.(); // loaded the other way round, for a pass back towards the start
+      this.rel = i.k === this.sim.D ? nominal(i.k) + (this.back ? Math.PI : 0) : this.state === 'flat' ? nominal(i.k) : angDiff(this.yaw, i.yaw);
       if (this.state === 'flat') this.yaw = i.yaw + this.rel; this.state = 'held'; const p = this.at(best.u); i.ox = p.x - i.hx; i.oy = p.y - i.hy;
     }
     this.from = from; return true;
@@ -104,12 +106,13 @@ export class Needle {
     const p = this.pass; i.lock = true; p.h0 = { x: i.hx, y: i.hy }; p.a0 = p.th; p.roll0 = i.roll; p.front = p.th - this.u * SPAN > 0; p.lat = 0;
   }
   // Start going through something. entry: {x,y,z}; yaw: heading; chord(): distance to the exit point.
-  enter(entry, chord) { this.pass = { entry, yaw: this.yaw, chord, th: 0, tc: 0, out: false, worst: 0, max: 0 }; this.solve(); this.pass.th = -this.pass.tc; if (this.by) this.lockOn(this.by); this.solve(); }
+  // rise(): how much higher the exit lies than the entry.
+  enter(entry, chord, rise = () => 0) { this.pass = { entry, yaw: this.yaw, chord, rise, b: 0, th: 0, tc: 0, out: false, worst: 0, max: 0 }; this.solve(); this.pass.th = -this.pass.tc; if (this.by) this.lockOn(this.by); this.solve(); }
   solve() {
-    const p = this.pass, c = clamp((p.out ? p.fixed : p.chord()) / 2, .01, this.r * .8); p.c = c; p.tc = Math.asin(c / this.r);
-    const h = Math.sqrt(this.r * this.r - c * c);
-    p.C = { x: p.entry.x + Math.cos(p.yaw) * c, y: p.entry.y + Math.sin(p.yaw) * c, z: p.entry.z + h };
-    p.exit = { x: p.entry.x + Math.cos(p.yaw) * 2 * c, y: p.entry.y + Math.sin(p.yaw) * 2 * c, z: p.entry.z };
+    const p = this.pass, c = clamp((p.out ? p.fixed : p.chord()) / 2, .01, this.r * .8), dz = clamp(p.out ? p.up : p.rise(), -c, c), l = Math.min(this.r * .85, Math.hypot(c, dz / 2)); p.c = c; p.dz = dz; p.tc = Math.asin(l / this.r); p.b = Math.atan2(dz, 2 * c);
+    const h = Math.sqrt(this.r * this.r - l * l), x = c - Math.sin(p.b) * h; // the needle's circle leans with the line from entry to exit
+    p.C = { x: p.entry.x + Math.cos(p.yaw) * x, y: p.entry.y + Math.sin(p.yaw) * x, z: p.entry.z + dz / 2 + Math.cos(p.b) * h };
+    p.exit = { x: p.entry.x + Math.cos(p.yaw) * 2 * c, y: p.entry.y + Math.sin(p.yaw) * 2 * c, z: p.entry.z + dz };
   }
   update(dt) {
     const i = this.by, s = this.sim;
@@ -117,13 +120,13 @@ export class Needle {
       const p = this.pass; this.solve();
       if (i && i.live) {
         const dx = i.hx - p.h0.x, dy = i.hy - p.h0.y, go = dx * Math.cos(p.yaw) + dy * Math.sin(p.yaw), lat = Math.abs(-dx * Math.sin(p.yaw) + dy * Math.cos(p.yaw));
-        const want = p.a0 + go / (this.r * (p.front ? .7 : .85));
+        const want = p.a0 + go / (this.r * (p.front ? s.ex.cfg?.ease || .7 : .85));
         const top = p.front ? SPAN + p.tc + .3 : Math.max(p.a0, this.u * SPAN - p.tc - .14);
         p.th = damp(p.th, clamp(want, -p.tc, top), 18, dt); p.stuck = want > top + .25; p.back = !p.out && want < -p.tc - .3;
         if (!p.front) { p.lat = lat / s.H; p.max = Math.max(p.max, p.lat); p.twist = Math.abs(angDiff(i.roll, p.roll0)); }
-        this.upright(p.C, p.yaw, p.th); const g = this.at(this.u); i.x = g.x; i.y = g.y; i.zt = g.z; i.ox = g.x - i.hx; i.oy = g.y - i.hy;
-      } else this.upright(p.C, p.yaw, p.th);
-      if (!p.out && p.th > p.tc + .02) { p.out = true; p.fixed = 2 * p.c; s.ex.onEmerge?.(this); }
+        this.upright(p.C, p.yaw, p.th + p.b); const g = this.at(this.u); i.x = g.x; i.y = g.y; i.zt = g.z; i.ox = g.x - i.hx; i.oy = g.y - i.hy;
+      } else this.upright(p.C, p.yaw, p.th + p.b);
+      if (!p.out && p.th > p.tc + .02) { p.out = true; p.fixed = 2 * p.c; p.up = p.dz; s.ex.onEmerge?.(this); }
       if (p.back) { this.pass = null; if (i) i.lock = false; s.ex.onWithdraw?.(this); }
       else if (p.th - SPAN > p.tc + .03) { this.yaw = p.yaw; this.pass = null; this.state = 'held'; if (i) { i.lock = false; this.rel = angDiff(this.yaw, i.yaw); } s.ex.onThrough?.(this, p); }
     }
@@ -138,6 +141,8 @@ export class Needle {
     this.obj.position.lerp(this.P, k); this.obj.quaternion.slerp(this.Q, k);
   }
   get tip() { return this.at(0); }
+  // Where to take the needle on the far side, once enough of it shows. Behind the point, but clear of the tissue.
+  showing() { const p = this.pass; if (!p || !p.out) return 0; const f = (p.th - p.tc) / SPAN; return f < .13 ? 0 : Math.min(.17, f * .62); }
 }
 const X = new T.Vector3(1, 0, 0), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1);
 export const nominal = k => k === 'R' ? -Math.PI / 2 : Math.PI / 2; // needle heading relative to the instrument's body
@@ -156,23 +161,33 @@ function arcGeometry(r, t) {
 // The suture behind the needle: free, or running through a stitch and sliding as it is pulled.
 export class Thread {
   constructor(sim, needle, total) {
-    this.sim = sim; this.needle = needle; this.total = total; this.rad = .0042 * sim.H; this.E = null; this.X = null; this.lead = null;
-    this.rope = new Rope(sim.stage.root, 46, total, this.rad); const s = needle.at(1);
-    this.rope.lay(t => ({ x: s.x + Math.sin(t * 9) * total * .05 + t * total * .3 * (sim.D === 'R' ? 1 : -1), y: s.y - t * total * .45 + Math.cos(t * 7) * total * .04, z: .02 }));
+    this.sim = sim; this.needle = needle; this.total = total; this.rad = .0042 * sim.H; this.E = null; this.X = null; this.lead = null; this.legs = []; this.need = (sim.ex.cfg?.draw || .26) * sim.H; this.pulled = 0;
+    this.rope = this.newRope(46, total); const s = needle.at(1);
+    this.rope.lay(t => ({ x: s.x + Math.sin(t * 9) * total * .05 + t * total * .3 * (sim.D === 'R' ? 1 : -1), y: s.y - t * total * .45 + Math.cos(t * 7) * total * .04, z: s.z }));
   }
-  through(E, X) { this.E = E; this.X = X; this.tail = this.total * .96; this.leadLen = .02 * this.sim.H; this.lead = new Rope(this.sim.stage.root, 26, this.leadLen, this.rad); const s = this.needle.seen(1); this.lead.lay(t => ({ x: lerp(s.x, X.x, t), y: lerp(s.y, X.y, t), z: lerp(s.z, X.z, t) }), true); }
+  // The needle has come through: E is where it went in, X where it came out. If the thread already runs through the tissue,
+  // the part between the last exit and this entry becomes a loop on the surface, to be drawn down until it lies flat.
+  through(E, X) {
+    if (this.lead) { this.leg = { rope: this.lead, a: E, b: this.X, from: this.leadLen, len: this.leadLen, min: Math.hypot(E.x - this.X.x, E.y - this.X.y, E.z - this.X.z) * 1.03 }; this.lead.pin = [E, this.X]; this.legs.push(this.leg); this.pulled = 0; this.lifting = .45; }
+    else { this.E = E; this.tail = this.total * .96; }
+    this.drawing = true; this.X = X; this.sliding = 0; this.leadLen = .02 * this.sim.H; this.lead = this.newRope(26, this.leadLen); const s = this.needle.seen(1); this.lead.lay(t => ({ x: lerp(s.x, X.x, t), y: lerp(s.y, X.y, t), z: lerp(s.z, X.z, t) }), true);
+  }
+  newRope(n, len) { return new Rope(this.sim.stage.root, n, len, this.rad, undefined, Math.max(1, this.sim.H / 12)); }
+  drawn() { this.drawing = false; if (this.leg) this.leg.len = this.leg.min; this.leg = null; } // this pass is done; the thread stays in for the next
+  undo() { this.lead?.remove(); const g = this.legs.pop(); this.lead = g.rope; this.X = g.b; this.leadLen = g.from; this.leg = null; this.drawing = false; }
   free() { this.lead?.remove(); this.lead = null; this.E = this.X = null; this.rope.len = this.total; }
-  remove() { this.lead?.remove(); this.rope.remove(); }
+  remove() { this.lead?.remove(); for (const g of this.legs) g.rope.remove(); this.legs = []; this.rope.remove(); }
   update(dt, floor) {
-    const s = this.needle.seen(1);
+    const s = this.needle.seen(1), p = this.needle.pass, inside = p && p.th - SPAN > -p.tc, h = inside ? p.entry : s;
     if (this.lead) {
-      const d = Math.hypot(s.x - this.X.x, s.y - this.X.y, s.z - this.X.z), before = this.leadLen;
-      if (d > this.leadLen) { this.tail -= d - this.leadLen; this.leadLen = d; } this.sliding = damp(this.sliding || 0, (this.leadLen - before) / Math.max(dt, 1e-3), 10, dt);
-      this.lead.pin = [s, this.X]; this.lead.len = this.leadLen * 1.01; this.lead.step(dt, floor);
+      this.lifting -= dt; // the needle first lifts clear, which draws no thread through
+      const d = Math.hypot(h.x - this.X.x, h.y - this.X.y, h.z - this.X.z), before = this.leadLen;
+      if (d > this.leadLen) { if (this.drawing) { if (this.leg) this.pulled += this.lifting > 0 ? 0 : d - this.leadLen; else this.tail -= d - this.leadLen; } this.leadLen = d; } this.sliding = damp(this.sliding || 0, (this.leadLen - before) / Math.max(dt, 1e-3), 10, dt);
+      this.lead.pin = [h, this.X]; this.lead.len = this.leadLen * 1.01; this.lead.step(dt, floor);
+      if (this.leg) this.leg.len = lerp(this.leg.from, this.leg.min, clamp(this.pulled / this.need, 0, 1));
+      for (const g of this.legs) { g.rope.len = g.len; g.rope.step(dt, floor); }
       this.rope.pin[0] = this.E; this.rope.len = Math.max(.02, this.tail);
-    } else {
-      const p = this.needle.pass, inside = p && p.th - SPAN > -p.tc; this.rope.pin[0] = inside ? p.entry : s; this.rope.len = this.total;
-    }
-    this.rope.step(dt, floor);
+    } else { this.rope.pin[0] = h; this.rope.len = this.total; }
+    if (this.rope.mesh.visible) this.rope.step(dt, floor);
   }
 }

@@ -4,7 +4,7 @@ By **Abdullah Itayem**
 
 ![A 1 mm vessel in the microscope view](preview.jpg)
 
-A microsurgery simulator that runs in the browser. You steer a pair of jeweller's forceps and a needle holder through a microscope view, with both hands on a webcam, or with a mouse or finger. The name comes from 10-0 suture.
+A microsurgery simulator that runs in the browser. You steer jeweller's forceps, a needle holder and scissors through a microscope view, with both hands on a webcam, or with a mouse or finger. The name comes from 10-0 suture.
 
 **Status:** early practice tool. It has not been validated against real microsurgery, and a good score does not show clinical competence.
 
@@ -12,12 +12,25 @@ A microsurgery simulator that runs in the browser. You steer a pair of jeweller'
 
 | Exercise | Field | What it trains |
 | --- | --- | --- |
+| **Control** | | |
 | Steady tip | ×25 | Holding still, tracing a line |
 | Bead transfer | ×16 | Grip control, passing between hands |
 | Round the clock | ×16 | Turning and regripping a needle through nine eyes |
+| **First stitches** | | |
+| Glove suturing | ×25 | Five even stitches in latex, at changing angles |
 | Single stitch | ×25 | Bite, symmetry and angle on a 2 mm vessel |
 | Instrument tie | ×25 | Double first throw, alternating single throws, tension |
+| **Vessels and nerve** | | |
+| Vessel preparation | ×25 | Trimming the loose outer layer, widening the ends without touching the wall |
 | Vessel anastomosis | ×40 | Eight stitches on a 1 mm artery, then a flow test |
+| Patency test | ×25 | Emptying a segment beyond the join and reading how it fills |
+| End-to-side join | ×25 | Both ends of the opening, one wall, then the other |
+| Nerve repair | ×25 | Lining up the surface vessels, four stitches in the outer layer only |
+| **Suturing pad** | | |
+| Simple interrupted | ×3.5 | Even bites and spacing on skin |
+| Vertical mattress | ×3.5 | Far on the way out, near on the way back, in one line |
+| Horizontal mattress | ×3.5 | Two passes side by side |
+| Running stitch | ×3.5 | Six passes with one thread, each loop drawn flat |
 
 Each run records time, technical lapses, tip travel and number of movements. History stays in the browser and can be copied as CSV.
 
@@ -29,7 +42,7 @@ The site is static, with no build step. Serve the folder over HTTPS or localhost
 
     npm start        # http://localhost:8123
     npm test         # calibration and hand-mapping checks
-    node tests/play.mjs   # a scripted operator plays all six exercises, with real mouse events and through simulated webcam hands
+    node tests/play.mjs   # a scripted operator plays all fifteen exercises, with real mouse events and through simulated webcam hands
 
 The last one needs Playwright (`npm i --no-save playwright`) and the site running.
 
@@ -43,11 +56,17 @@ The last one needs Playwright (`npm i --no-save playwright`) and the site runnin
 | `js/input.js` | Mouse, keyboard and touch control |
 | `js/sim.js` | Gripping, the curved needle, the thread |
 | `js/rope.js` | Thread physics |
-| `js/vessel.js` | Vessel wall, clamp, blood flow and leaks |
-| `js/exercises.js` | The six exercises and their scoring |
+| `js/vessel.js` | Vessel or nerve in a clamp, blood flow and leaks |
+| `js/branch.js` | A branch on the side of a vessel |
+| `js/sheet.js` | Flat tissue with a cut: latex or a skin pad |
+| `js/exercises.js` | The first six exercises, and the stitching that all others share |
+| `js/micro.js` | Preparation, patency test, nerve and end-to-side |
+| `js/skin.js` | Glove and suturing pad |
+| `js/list.js` | The order and grouping of the exercises |
+| `js/theme.js` | Colours of the microscope view |
 | `js/metrics.js` | Motion measures and noise filter |
 
-All sizes are in millimetres. To add an exercise, extend `Exercise` in `js/exercises.js` and add it to `EXERCISES`.
+All sizes are in millimetres. To add an exercise, extend `Exercise` (or `Suturing`, for anything stitched) and add it to `js/list.js`.
 
 ## Where the targets come from
 
@@ -55,6 +74,10 @@ All sizes are in millimetres. To add an exercise, extend `Exercise` in `js/exerc
 - Oblique stitch above 38°: [Hu et al., arXiv 2508.18836](https://arxiv.org/html/2508.18836v1).
 - Bite of three needle thicknesses: [Stanford Microsurgery Essentials](https://plasticsurgery.stanford.edu/education/microsurgery/suturing.html).
 - Round the clock: adapted from [PMC6146574](https://pmc.ncbi.nlm.nih.gov/articles/PMC6146574).
+- Order of training, latex glove first: [PMC8491592](https://pmc.ncbi.nlm.nih.gov/articles/PMC8491592/).
+- Vessel handling and the patency test: [Stanford Microsurgery Essentials](https://plasticsurgery.stanford.edu/education/microsurgery/intraoperative.html).
+- End-to-side order of stitches: [Wheeless' Textbook](https://www.wheelessonline.com/bones/hand/end-to-side/). Nerve alignment and outer-layer stitches: [the same](https://www.wheelessonline.com/nerves/epineural-nerve-repair).
+- Skin: simple stitches 3 to 5 mm from the edge ([DermNet](https://pro.dermnetnz.org/procedures/suturing.html)); mattress stitches ([American Family Physician](https://www.aafp.org/pubs/afp/issues/2002/1215/p2231.html)).
 - All other limits, such as wall tears, tension and stitch spacing, are design choices and still need calibration against experienced surgeons.
 
 ## Privacy
@@ -63,7 +86,7 @@ Video is processed in the browser and is never uploaded or stored. The site make
 
 ## Citing and reuse
 
-Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.3.1. See `CITATION.cff`.
+Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.4.0. See `CITATION.cff`.
 
 © Abdullah Itayem. All rights reserved.
 

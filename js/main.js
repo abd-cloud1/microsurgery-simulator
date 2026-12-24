@@ -3,14 +3,14 @@
 import { LOOK } from './theme.js';
 import { Stage } from './scene.js';
 import { Sim } from './sim.js';
-import { EXERCISES } from './exercises.js';
+import { EXERCISES, GROUPS } from './list.js';
 import { PointerInput } from './input.js';
 import { HandInput, loadTracker } from './hands.js';
 
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('tenoh.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('tenoh.' + k, JSON.stringify(v)); } catch { } } };
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const mags = {}, MAGS = [10, 16, 25, 40], view = m => 200 / m; // ×40 shows a 5 mm field, ×10 a 20 mm field
+const mags = {}, MAGS = [10, 16, 25, 40], tabs = () => $('tabs').querySelectorAll('button'), view = m => 200 / m; // ×40 shows a 5 mm field, ×10 a 20 mm field
 
 let stage, sim, pointer, hands = new HandInput(), Ex = EXERCISES[0], cam = false, history = store.get('log', []);
 const old = store.get('set', {}), set = Object.assign({ guides: true, lefty: false, toggle: false, smooth: .5, travel: .5, view: 'front', v: 2 }, old.v === 2 ? old : { ...old, smooth: .5, travel: .5, v: 2 }); // version 2 has a new filter, so older slider positions no longer fit
@@ -18,18 +18,17 @@ const old = store.get('set', {}), set = Object.assign({ guides: true, lefty: fal
 try { stage = new Stage($('gl'), $('ov')); } catch (e) { $('loading').dataset.why = 1; $('loading').textContent = 'This browser cannot draw 3D graphics. Turn on hardware acceleration, or try a current version of Chrome, Edge, Firefox or Safari.'; throw e; }
 sim = new Sim(stage); pointer = new PointerInput($('field'), stage); pointer.holds = k => !!sim.i?.[k].hold; pointer.onSwap = () => grip();
 
-$('tabs').innerHTML = EXERCISES.map(e => `<button type="button" data-id="${e.id}">${e.title}</button>`).join('');
+$('tabs').innerHTML = GROUPS.map(([name, list]) => `<div role="group" aria-label="${name}"><h3>${name}</h3>${list.map(e => `<button type="button" data-id="${e.id}">${e.title}</button>`).join('')}</div>`).join('');
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { Ex = EXERCISES.find(x => x.id === b.dataset.id); begin(); try { history_hash(); } catch { } } };
 const history_hash = () => { if (location.hash !== '#' + Ex.id) window.history.replaceState(null, '', '#' + Ex.id); };
 addEventListener('hashchange', () => { const x = EXERCISES.find(e => '#' + e.id === location.hash); if (x && x !== Ex) { Ex = x; begin(); } });
-$('mag').innerHTML = MAGS.map(m => `<option value="${m}">×${m}</option>`).join('');
 
 function begin() {
   sim.handed = set.lefty ? 'L' : 'R'; sim.guides = set.guides; sim.camera = cam;
-  const ex = new Ex(), p = sim.start(ex); pointer.reset(ex.H, p); pointer.active = sim.D; if (Ex.id === 'beads' || Ex.id === 'knot') pointer.active = sim.N; pointer.height = stage.focus;
-  $('result').hidden = true; document.querySelector('.report')?.remove(); $('title').textContent = Ex.title; $('goal').textContent = Ex.goal; $('steps').innerHTML = Ex.steps.map(s => `<li>${s}</li>`).join('');
-  $('mag').value = mags[Ex.id] || Ex.mag; if (mags[Ex.id]) stage.setView(view(mags[Ex.id]), stage.focus, true); $('lastLapse').textContent = ''; for (const b of document.querySelectorAll('.turn')) b.hidden = Ex.id !== 'vessel';
-  for (const b of $('tabs').children) { const on = b.dataset.id === Ex.id; b.setAttribute('aria-current', on); if (on) { const n = $('tabs'), a = b.getBoundingClientRect(), r = n.getBoundingClientRect(); if (a.left < r.left) n.scrollLeft -= r.left - a.left; else if (a.right > r.right) n.scrollLeft += a.right - r.right; } } grip(); // scroll the row of tabs only, never the page
+  const ex = new Ex(), p = sim.start(ex); pointer.reset(ex.H, p); pointer.active = sim.D; pointer.active = ex.want() || sim.D; pointer.height = stage.focus;
+  $('result').hidden = true; document.querySelector('.report')?.remove(); $('title').textContent = Ex.title; $('goal').textContent = Ex.goal.replace(/(\d) mm/g, '$1\u00a0mm'); $('steps').innerHTML = Ex.steps.map(s => `<li>${s}</li>`).join('');
+  $('mag').innerHTML = (Ex.mags || MAGS).map(m => `<option value="${m}">×${m}</option>`).join(''); $('mag').value = mags[Ex.id] || Ex.mag; if (mags[Ex.id]) stage.setView(view(mags[Ex.id]), stage.focus, true); $('lastLapse').textContent = ''; for (const b of document.querySelectorAll('.turn')) b.hidden = !ex.cfg?.turn;
+  for (const b of tabs()) { const on = b.dataset.id === Ex.id; b.setAttribute('aria-current', on); if (on) { const n = $('tabs'), a = b.getBoundingClientRect(), r = n.getBoundingClientRect(), x = a.left - r.left - (r.width - a.width) / 2, y = a.top - r.top - (r.height - a.height) / 2; if (a.left < r.left || a.right > r.right) n.scrollLeft += x; if (a.top < r.top || a.bottom > r.bottom) n.scrollTop += y; } } grip(); // scroll the list of exercises only, never the page
 }
 sim.moving = k => cam || k === pointer.active;
 sim.onLapse = t => { $('lastLapse').textContent = t; };
@@ -37,8 +36,8 @@ sim.finish = ex => {
   const m = sim.metrics, r = ex.report(), kind = cam ? 'webcam' : 'mouse', prev = history.filter(h => h.id === Ex.id && h.input === kind), rec = { id: Ex.id, at: Date.now(), time: +m.time.toFixed(1), lapses: m.lapses.length, path: Math.round(m.path), moves: m.moves, input: kind };
   history.push(rec); history = history.slice(-400); store.set('log', history); drawLog();
   const best = prev.length && prev.every(h => better(rec, h)), next = EXERCISES[EXERCISES.indexOf(Ex) + 1], codes = [...new Set(m.lapses.map(l => l.text))].map(t => `${t}${m.lapses.filter(l => l.text === t).length > 1 ? ` ×${m.lapses.filter(l => l.text === t).length}` : ''}`);
-  $('result').innerHTML = `<h2>${best ? 'Your best run yet' : 'Finished'}</h2><dl>${[['Time', clock(m.time)], ['Lapses', m.lapses.length], ...r.rows.slice(0, 3)].map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="row"><button type="button" id="again">Do it again</button>${next ? '<button type="button" id="next" class="main">Next exercise</button>' : ''}</div>`;
-  $('result').hidden = false; $('again').onclick = begin; if (next) $('next').onclick = () => { Ex = next; begin(); };
+  $('result').innerHTML = `<h2>${best ? 'Your best run yet' : 'Finished'}</h2><dl>${[['Time', clock(m.time)], ['Lapses', m.lapses.length], ...r.rows.slice(0, 3)].map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="row"><button type="button" id="again">Do it again</button>${next ? '<button type="button" id="next" class="main">Next exercise</button>' : ''}</div><button type="button" id="peek" class="plain">See your work</button>`;
+  $('result').hidden = false; $('result').classList.remove('peek'); $('peek').onclick = () => { const on = $('result').classList.toggle('peek'); $('peek').textContent = on ? 'Back to the result' : 'See your work'; sim.aside = on; /* the instruments step out of the way */ }; $('again').onclick = begin; if (next) $('next').onclick = () => { Ex = next; begin(); };
   const tips = r.tips.filter(Boolean).slice(0, 3), el = document.createElement('div'); el.className = 'report';
   el.innerHTML = `<div><h2>How it went</h2><ul>${(tips.length ? tips : ['Clean run. Repeat it with the guide marks off, or bring the time down without adding lapses.']).map(t => `<li>${esc(t)}</li>`).join('')}</ul>${codes.length ? `<p class="lapse">${codes.map(esc).join('. ')}.</p>` : ''}${r.table ? `<div class="scroll"><table><thead><tr>${r.table.head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${r.table.rows.map(q => `<tr>${q.slice(0, -1).map((c, i) => `<td${i === 0 && !q.at(-1) ? ' class="bad"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}</div><figure><canvas width="440" height="440"></canvas><figcaption>Path of the tips: ${LOOK.trailWords}. ${m.moves} separate movements.</figcaption></figure>`;
   document.querySelector('.scope').append(el); trail(el.querySelector('canvas'), m);
@@ -47,6 +46,7 @@ const better = (a, b) => a.lapses < b.lapses || a.lapses === b.lapses && a.time 
 function trail(c, m) { const g = c.getContext('2d'), k = 440 / sim.H; g.lineWidth = 2; g.lineJoin = 'round'; for (const [s, col] of Object.entries(LOOK.trail)) { g.strokeStyle = col; g.beginPath(); m.side[s].trail.forEach(([x, y], i) => { const q = [220 + x * k, 220 - y * k]; i ? g.lineTo(...q) : g.moveTo(...q); }); g.stroke(); } }
 
 function drawLog() {
+  for (const b of tabs()) b.toggleAttribute('data-done', history.some(h => h.id === b.dataset.id));
   const has = history.length > 0; $('log').hidden = $('csv').hidden = $('wipe').hidden = !has; $('logEmpty').hidden = has; if (!has) { $('trend').innerHTML = ''; return; }
   const by = EXERCISES.map(e => ({ e, r: history.filter((h, i, a) => h.id === e.id && h.input === a.findLast(q => q.id === e.id).input) })).filter(q => q.r.length);
   $('trend').innerHTML = by.map(({ e, r }) => { const b = r.reduce((a, c) => better(c, a) ? c : a), l = r.slice(-14), mx = Math.max(...l.map(q => q.time)); return `<div><h3>${e.title}</h3><b>${clock(b.time)}</b> <span>best by ${esc(b.input)}, ${b.lapses} ${b.lapses === 1 ? 'lapse' : 'lapses'}</span><div class="dots" role="img" aria-label="Time of the last ${l.length} runs">${l.map(q => `<i style="height:${(q.time / mx * 100).toFixed(0)}%"></i>`).join('')}</div></div>`; }).join('');
@@ -124,7 +124,7 @@ function drawCam(now) {
 
 // ---- main loop
 let last = 0, uiT = 0;
-const HAND = k => Ex.id === 'steady' ? `the ${k === 'L' ? 'left' : 'right'} hand` : k === sim.D ? 'the needle holder' : 'the forceps', TOUCH = matchMedia('(pointer:coarse)').matches;
+const HAND = k => { const a = sim.i.L.kind, b = sim.i.R.kind; return Ex.id === 'steady' || a === b ? `the ${k === 'L' ? 'left' : 'right'} hand` : { holder: 'the needle holder', forceps: 'the forceps', scissors: 'the scissors' }[sim.i[k].kind]; }, TOUCH = matchMedia('(pointer:coarse)').matches;
 // What to do now. With one pointer for two instruments, people also need to be told when to change hands.
 function coach(e) {
   if (cam && !hands.ready) return $('camMsg').textContent || 'Hold both hands up in front of the camera.'; if (e.done) return '';
@@ -147,7 +147,7 @@ function step(dt, now) {
 }
 function ui() {
   const e = sim.ex, m = sim.metrics; $('coach').textContent = coach(e); document.querySelector('.cam').classList.toggle('first', cam && !hands.ready); $('vTime').textContent = clock(m.time); $('vLapse').textContent = m.lapses.length; $('vPath').textContent = `${Math.round(m.path)} mm`;
-  $('prog').style.width = `${(e.done ? 1 : e.progress()) * 100}%`; [...$('steps').children].forEach((l, i) => l.classList.toggle('on', i === e.step && !e.done));
+  $('prog').style.width = `${(e.done ? 1 : e.progress()) * 100}%`; [...$('steps').children].forEach((l, i) => l.classList.toggle('on', i === e.shown && !e.done));
 }
 function frame(now) {
   requestAnimationFrame(frame); if (window.__manual) return; // Small steps, so the clock keeps true time on a slow machine.

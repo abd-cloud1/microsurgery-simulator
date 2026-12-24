@@ -2,8 +2,9 @@
 import { T } from './scene.js';
 
 export class Rope {
-  constructor(parent, n, len, radius, color = 0x15161c) {
-    this.n = n; this.len = len; this.r = radius;
+  constructor(parent, n, len, radius, color = 0x15161c, scale = 1) {
+    this.n = n; this.k = scale; // larger scenes fall at the same speed on screen
+    this.len = len; this.r = radius;
     this.p = Array.from({ length: n }, () => ({ x: 0, y: 0, z: 0, a: 0, b: 0, c: 0 }));
     this.pin = [null, null]; this.sides = 6; const m = this.m = (n - 1) * 3 + 1; this.q = Array.from({ length: m }, () => ({ x: 0, y: 0, z: 0 }));
     const g = this.geo = new T.BufferGeometry(), k = this.sides, I = [];
@@ -27,10 +28,10 @@ export class Rope {
     const P = this.p, n = this.n, L = this.len / (n - 1), sub = 2, h = Math.min(dt, .033) / sub;
     for (let s = 0; s < sub; s++) {
       for (const q of P) {
-        const f = floor(q.x, q.y) + this.r, low = q.z <= f + .004, k = low ? .55 : .93;
+        const f = floor(q.x, q.y) + this.r, low = q.z <= f + .004 * this.k, k = low ? .55 : .93;
         const vx = (q.x - q.a) * k, vy = (q.y - q.b) * k, vz = (q.z - q.c) * .9;
         q.a = q.x; q.b = q.y; q.c = q.z;
-        q.x += vx; q.y += vy; q.z += vz - 26 * h * h * this.len ** .5;
+        q.x += vx; q.y += vy; q.z += vz - 26 * h * h * this.len ** .5 * this.k ** .5;
         if (q.z < f) q.z = f;
       }
       for (let it = 0; it < 14; it++) {
