@@ -12,7 +12,7 @@ export class Sim {
   constructor(stage) { this.stage = stage; this.guides = true; this.handed = 'R'; this.ex = null; }
   get D() { return this.handed; } get N() { return other(this.handed); }
   start(ex) {
-    this.stage.clear(); this.ex = ex; this.H = ex.H; this.k = (ex.H / 5) ** .75; this.metrics = new Metrics(); this.started = false;
+    this.stage.clear(); this.ex = ex; this.H = ex.H; this.k = (ex.H / 5) ** .75; this.metrics = new Metrics(); this.started = this.ended = false; this.settle = 0;
     const h = this.H, p = { L: { x: -.24 * h, y: -.14 * h }, R: { x: .24 * h, y: -.14 * h } };
     this.i = {}; for (const k of 'LR') {
       this.i[k] = { k, ...p[k], z: .1 * h, hx: p[k].x, hy: p[k].y, ox: 0, oy: 0, yaw: BASE[k], roll: 0, gap: 1, closed: false, live: true, hold: null, lock: false, v: 0, zt: null };
@@ -34,13 +34,20 @@ export class Sim {
       if (c.closed !== i.closed) { i.closed = c.closed; c.closed ? ex.onClose?.(i) : ex.onOpen?.(i); }
     }
     // The clock waits for the first real movement, so reading the instructions costs nothing.
-    if (!this.started) this.started = 'LR'.split('').some(k => this.i[k].live && (this.i[k].closed || Math.hypot(this.i[k].hx - this.startPos[k].x, this.i[k].hy - this.startPos[k].y) > this.H * .04));
+    // With a webcam the hands first have to come back from the mouse, so both must have been in view for a second.
+    if (this.camera && !this.started && this.settle < 1) { this.settle = this.i.L.live && this.i.R.live ? this.settle + dt : 0; this.startPos = { L: { x: this.i.L.hx, y: this.i.L.hy }, R: { x: this.i.R.hx, y: this.i.R.hy } }; }
+    else if (!this.started) this.started = !!this.ex.hold || 'LR'.split('').some(k => this.i[k].live && (this.i[k].closed || Math.hypot(this.i[k].hx - this.startPos[k].x, this.i[k].hy - this.startPos[k].y) > this.H * .04));
     if (!ex.done) {
       if (this.started) this.metrics.update(dt, { L: this.tip('L'), R: this.tip('R') });
-      ex.update(dt); if (ex.done) this.finish?.(ex);
+      ex.update(dt);
     } else ex.after?.(dt);
+    if (ex.done && !this.ended) { this.ended = true; this.finish?.(ex); } // some exercises end as the jaws open, before their own update
     for (const k of 'LR') this.drawInst(this.i[k], dt);
     ex.sync?.(dt); if (!ex.done) ex.draw?.();
+  }
+  // After a new calibration the hands start from their home positions. Work in progress is kept; anything held is put down.
+  recentre() {
+    const h = this.H; for (const k of 'LR') { const i = this.i[k]; if (i.hold) this.ex.letGo(i); i.closed = false; i.ox = i.oy = 0; i.hx = (k === 'R' ? .24 : -.24) * h; i.hy = -.14 * h; const s = this.metrics.side[k]; s.fx = s.px = null; }
   }
   tip(k) { const i = this.i[k]; return { x: i.x, y: i.y, live: i.live && (this.moving ? this.moving(k) : true), scale: this.H }; }
   drawInst(i, dt) {
@@ -89,7 +96,7 @@ export class Needle {
   }
   release(i) {
     if (this.by !== i) return; this.drop();
-    if (this.pass) return; const e = this.at(.5); this.layFlat(e.x, e.y, this.yaw + rad(67) + Math.PI, this.sim.ex.floorAt?.(e.x, e.y) || 0); this.puts = (this.puts || 0) + 1;
+    if (this.pass) return; const e = this.at(.5), m = Math.hypot(e.x, e.y), lim = this.sim.H * .4; if (m > lim) { e.x *= lim / m; e.y *= lim / m; } // never out of sight this.layFlat(e.x, e.y, this.yaw + rad(67) + Math.PI, this.sim.ex.floorAt?.(e.x, e.y) || 0); this.puts = (this.puts || 0) + 1;
   }
   lockOn(i) {
     const p = this.pass; i.lock = true; p.h0 = { x: i.hx, y: i.hy }; p.a0 = p.th; p.roll0 = i.roll; p.front = p.th - this.u * SPAN > 0; p.lat = 0;

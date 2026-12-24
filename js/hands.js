@@ -31,15 +31,36 @@ function bundle(files) {
 // The networks are stored as base64 text, because some hosts refuse to serve .tflite files.
 const unpack = b => Uint8Array.from(atob(JSON.parse(new TextDecoder().decode(b)).base64), c => c.charCodeAt(0));
 const TOTAL = 9574032 + 3119946 + 7305384;
-let landmarker = null;
+let landmarker = null, stamp = 0;
+const detect = (lm, src) => lm.detectForVideo(src, stamp = Math.max(stamp + 1, performance.now())); // the time must always move forward
+
+// A drawn hand, to prove that tracking gives right answers on this computer before anyone relies on it.
+function drawnHand() {
+  const c = document.createElement('canvas'); c.width = 320; c.height = 240; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 320, 240); g.fillStyle = g.strokeStyle = '#d9a184'; g.lineCap = g.lineJoin = 'round';
+  g.lineWidth = 10; g.beginPath(); g.moveTo(140, 240); for (const [x, y] of [[136, 190], [134, 146], [186, 146], [184, 190], [178, 240]]) g.lineTo(x, y); g.closePath(); g.fill(); g.stroke();
+  for (const [w, x, y, a, b, u, v] of [[17, 134, 178, 112, 158, 98, 136], [15, 141, 140, 134, 100, 130, 70], [15, 156, 136, 155, 92, 155, 56], [15, 171, 139, 176, 98, 179, 68], [13, 184, 147, 196, 116, 203, 92]]) { g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(a, b); g.lineTo(u, v); g.stroke(); }
+  return c;
+}
+// Returns the milliseconds one picture takes, or throws if the hand is not found where it was drawn.
+function selfTest(lm) {
+  const c = drawnHand(); let ok = false, ms = 1e9;
+  for (let i = 0; i < 4; i++) { const t = performance.now(), q = detect(lm, c).landmarks?.[0]; ms = Math.min(ms, performance.now() - t); ok ||= !!q && Math.hypot(q[12].x * 320 - 155, q[12].y * 240 - 56) < 25; }
+  if (!ok) throw new Error('Hand tracking gave a wrong answer in its self-test'); return ms;
+}
+// Fixed-width SIMD is in Chrome 91, Firefox 89 and Safari 16.4 onward.
+const SIMD = () => WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+
 export async function loadTracker(onProgress) {
-  if (landmarker) return landmarker; let got = 0; const tick = n => { got += n; onProgress?.(Math.min(1, got / TOTAL)); };
+  if (landmarker) return landmarker; if (!SIMD()) throw Object.assign(new Error('No WebAssembly SIMD'), { name: 'OldBrowser' }); let got = 0; const tick = n => { got += n; onProgress?.(Math.min(1, got / TOTAL)); };
   const [lib, wasm, a, b] = await Promise.all([import('../vendor/vision_bundle.js'), fetchBytes(at('../vendor/vision_wasm_internal.wasm'), tick), fetchBytes(at('../model/hand_detector.json'), tick), fetchBytes(at('../model/hand_landmarks_detector.json'), tick)]);
   const model = bundle([['hand_detector.tflite', unpack(a)], ['hand_landmarks_detector.tflite', unpack(b)]]);
   const files = { wasmLoaderPath: at('../vendor/vision_wasm_internal.js'), wasmBinaryPath: URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' })) };
-  const make = delegate => lib.HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: model.slice(), delegate }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5 });
-  try { landmarker = await make('GPU'); } catch (e) { landmarker = await make('CPU'); }
-  return landmarker;
+  const make = delegate => lib.HandLandmarker.createFromOptions(files, { canvas: document.createElement('canvas'), baseOptions: { modelAssetBuffer: model.slice(), delegate }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5 });
+  // The graphics chip is usually faster, but on some computers it fails or is only emulated. Keep whichever works best.
+  let best = null, ms = 1e9;
+  for (const d of ['GPU', 'CPU']) try { const lm = await make(d), t = selfTest(lm); if (t < ms) { best = lm; ms = t; loadTracker.used = `${d} ${t.toFixed(0)} ms`; } if (t < 30) break; } catch (e) { console.warn(`Hand tracking: ${d} not usable here.`, e); }
+  if (!best) throw new Error('Hand tracking does not work in this browser');
+  return landmarker = best;
 }
 
 const newHand = () => ({ seen: 0, x: .5, y: .5, roll: 0, pinch: 1, fx: new OneEuro(), fy: new OneEuro(), fr: new OneEuro(.9, .3), fp: new OneEuro(3, .5), closed: false, lm: null });
@@ -48,23 +69,25 @@ const newHand = () => ({ seen: 0, x: .5, y: .5, roll: 0, pinch: 1, fx: new OneEu
 export class HandInput {
   constructor() {
     this.hand = { L: newHand(), R: newHand() }; this.mode = 'front'; this.smooth = .5; this.travel = .42;
-    this.cal = null; this.phase = null; this.t = 0; this.aspect = 4 / 3; this.running = false;
+    this.cal = null; this.phase = null; this.t = 0; this.fails = 0; this.gen = 0; this.aspect = 4 / 3; this.running = false;
   }
   async start(video, deviceId) {
-    this.stop();
+    this.stop(); const id = this.gen;
     const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 }, ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }) } });
+    if (id !== this.gen) { s.getTracks().forEach(t => t.stop()); throw new Error('Cancelled'); } // allowed after the person had already given up
     this.stream = s; this.video = video; video.srcObject = s; await video.play(); this.running = true; this.last = -1;
     s.getVideoTracks()[0].addEventListener('ended', () => { this.running = false; this.onEnd?.(); });
   }
-  stop() { this.running = false; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; if (this.video) this.video.srcObject = null; for (const k of 'LR') this.hand[k] = newHand(); this.cal = null; this.phase = null; }
+  stop() { this.gen++; this.running = false; this.fails = 0; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; if (this.video) this.video.srcObject = null; for (const k of 'LR') this.hand[k] = newHand(); this.cal = null; this.phase = null; }
   calibrate() { this.cal = null; this.phase = { i: 0, t: 0, s: { L: [], R: [] }, home: null, open: null }; for (const k of 'LR') this.hand[k].closed = false; }
   get ready() { return !!this.cal; }
 
   poll(now) {
-    const v = this.video; if (!this.running || !v || v.readyState < 2 || v.currentTime === this.last) return;
+    const v = this.video; if (!this.running || !landmarker || !v) return; if (v.paused) v.play().catch(() => { }); // browsers may pause it while the tab is hidden
+    if (v.readyState < 2 || v.currentTime === this.last) return;
     this.last = v.currentTime; this.aspect = v.videoWidth / v.videoHeight || 4 / 3;
-    const dt = this.t ? (now - this.t) / 1000 : 1 / 30; this.t = now;
-    this.feed(landmarker.detectForVideo(v, now).landmarks || [], dt, now);
+    let found; try { found = detect(landmarker, v).landmarks || []; this.fails = 0; } catch (e) { if (++this.fails === 10) { console.error(e); landmarker = null; this.onFail?.(); } return; }
+    const dt = this.t ? Math.min(.25, (now - this.t) / 1000) : 1 / 30; this.t = now; this.feed(found, dt, now);
   }
   // Facing the operator the picture is mirrored; from above it is not, and it may be upside down.
   feed(list, dt, now) {

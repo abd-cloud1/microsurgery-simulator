@@ -18,6 +18,7 @@
       <div class="msg" id="loading">Setting up the microscope<noscript>. This trainer needs JavaScript to run.</noscript></div>
     </div><div class="result" id="result" hidden></div></div>
     <p class="coach" id="coach" role="status"></p>
+    <p class="legend" id="legend"><span><kbd>Move</kbd> steer</span><span><kbd id="kHold">Hold click</kbd> <i id="kDo">close the jaws</i></span><span><kbd>Wheel</kbd> <kbd>Q</kbd> <kbd>E</kbd> turn</span><span><kbd>Space</kbd> change hands</span></p>
     <div class="touch" id="touch"><button id="tSwap" type="button">Other hand</button><button id="tLeft" type="button" aria-label="Turn left">Turn left</button><button id="tRight" type="button" aria-label="Turn right">Turn right</button><button id="tGrip" type="button" class="main">Close jaws</button></div>
   </section>
   <aside>
@@ -34,7 +35,7 @@
       <p id="camInfo">Use your webcam to steer both instruments at once. Pinch to close the jaws. The picture stays on this computer.</p>
       <div class="row"><button id="camOn" type="button" class="main">Use my webcam</button><button id="camCal" type="button" hidden>Calibrate again</button><button id="camOff" type="button" hidden>Use the mouse</button></div>
       <label id="camPick" hidden>Camera <select id="camSel"></select></label>
-      <ul class="keys" id="keys"><li><b>Move</b> steer the tip</li><li><b>Hold click</b> close the jaws</li><li><b>Wheel, or Q and E</b> turn the hand</li><li><b>Space</b> change hands; the other stays put</li><li><b>Arrow keys and G</b> steer and grip without a mouse</li></ul>
+      <ul class="keys" id="keys"><li><b>Space</b> changes hands. The other hand stays put and keeps its grip.</li><li><b>On a trackpad</b>, turn on “Click once to close” in Settings.</li><li><b>Arrow keys and G</b> steer and grip without a mouse.</li></ul>
     </section>
     <details>
       <summary>Settings</summary>
@@ -50,7 +51,7 @@
 </main>
 <section class="log"><div>
   <h2>Your progress</h2><p id="logEmpty">Finish an exercise and it is listed here, with your best run of each marked.</p>
-  <div id="trend"></div><div class="scroll"><table id="log" hidden><thead><tr><th>Exercise</th><th>When</th><th>Time</th><th>Lapses</th><th>Tip travel</th><th>Movements</th></tr></thead><tbody></tbody></table></div>
+  <div id="trend"></div><div class="scroll"><table id="log" hidden><thead><tr><th>Exercise</th><th>When</th><th>Control</th><th>Time</th><th>Lapses</th><th>Tip travel</th><th>Movements</th></tr></thead><tbody></tbody></table></div>
   <div class="row"><button id="csv" type="button" hidden>Copy as CSV</button><button id="wipe" type="button" hidden>Clear history</button></div>
 </div></section>
 <section class="about"><div>
@@ -66,5 +67,8 @@
     <p>It is meant to sit beside bench training on silicone, chicken vessels and supervised practice.</p></article>
 </div></section>
 <footer class="foot"><div><p>© 2026 Abdullah Itayem. <a href="https://github.com/abd-cloud1/microsurgery-simulator">Source code</a></p><p>Cite as: Itayem A. Ten-Oh: a browser-based microsurgical skills trainer. Version 0.1.0, 2026.</p></div></footer>
+<script>
+setTimeout(function () { var l = document.getElementById('loading'); if (l && !window.tenoh && !l.dataset.why) l.textContent = location.protocol === 'file:' ? 'This page has to be opened from its web address, not as a file.' : 'This is taking longer than it should. Check your connection and reload. If that does not help, use a current version of Chrome, Edge, Firefox or Safari.'; }, location.protocol === 'file:' ? 500 : 15000);
+</script>
 <script type="module" src="js/main.js"></script>
 </body></html>

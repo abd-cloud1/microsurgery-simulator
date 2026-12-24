@@ -1,5 +1,5 @@
 // Mouse, trackpad and touch control: one instrument at a time, the other stays parked where it was left.
-import { rad } from './scene.js';
+import { rad, clamp } from './scene.js';
 
 export class PointerInput {
   constructor(el, stage) {
@@ -14,7 +14,7 @@ export class PointerInput {
     el.addEventListener('pointerup', e => { if (e.pointerType !== 'touch') this.release(); });
     el.addEventListener('pointercancel', () => this.release());
     el.addEventListener('contextmenu', e => e.preventDefault());
-    el.addEventListener('wheel', e => { e.preventDefault(); this.turn(Math.sign(e.deltaY) * -rad(Math.min(6, Math.abs(e.deltaY) * .08 + 1))); }, { passive: false });
+    el.addEventListener('wheel', e => { e.preventDefault(); const d = e.deltaMode ? e.deltaY * 33 : e.deltaY; this.turn(-rad(clamp(d * .08, -6, 6))); /* in proportion, so a trackpad swipe does not spin the hand */ }, { passive: false });
     this.keys = new Set();
     el.addEventListener('keydown', e => {
       const k = e.key.toLowerCase(); if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -40,7 +40,7 @@ export class PointerInput {
   press() { const s = this.h[this.active]; this.down = true; if (this.toggle) s.closed = !s.closed; else s.closed = true; }
   release() { if (this.down && !this.toggle) this.h[this.active].closed = false; this.down = false; }
   turn(a) { const s = this.h[this.active]; s.roll = Math.max(-rad(100), Math.min(rad(100), s.roll + a)); }
-  swap(to) { const n = to || (this.active === 'R' ? 'L' : 'R'); if (n === this.active) return; this.down = false; this.active = n; this.p = null; this.onSwap?.(n); }
+  swap(to) { const n = to || (this.active === 'R' ? 'L' : 'R'); if (n === this.active) return; this.down = false; this.active = n; this.p = null; if (!this.holds?.(n)) this.h[n].closed = false; /* jaws left shut on nothing open again, so the next click grips */ this.onSwap?.(n); }
   tick(dt) {
     if (this.keys.has('q')) this.turn(rad(70) * dt); if (this.keys.has('e')) this.turn(-rad(70) * dt);
     const s = this.h[this.active], v = this.H * .22 * dt; let mv = false;

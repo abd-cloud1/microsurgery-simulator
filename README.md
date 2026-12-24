@@ -23,11 +23,13 @@ Each run records time, technical lapses, tip travel and number of movements. His
 
 ## Run it
 
+It needs a current browser with WebGL 2. Hand tracking also needs WebAssembly SIMD (Chrome or Edge 91, Firefox 89, Safari 16.4 or later).
+
 The site is static, with no build step. Serve the folder over HTTPS or localhost, because browsers only allow the camera there:
 
     npm start        # http://localhost:8123
     npm test         # calibration and hand-mapping checks
-    node tests/play.mjs   # a scripted operator plays all six exercises, directly and through simulated webcam hands
+    node tests/play.mjs   # a scripted operator plays all six exercises, with real mouse events and through simulated webcam hands
 
 The last one needs Playwright (`npm i --no-save playwright`) and the site running.
 

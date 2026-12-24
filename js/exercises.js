@@ -13,6 +13,8 @@ class Exercise {
   flash(text) { this.note = { text, t: 2.6 }; }
   coach(dt) { if (this.note && (this.note.t -= dt) <= 0) this.note = null; }
   progress() { return 0; }
+  want() { return null; } // the hand this step needs, for people steering one instrument at a time
+  letGo(i) { i.hold = null; i.zt = null; }
 }
 
 /* 1 ─ hold a tip inside a ring, then trace a line */
@@ -27,6 +29,7 @@ export class Steady extends Exercise {
     this.path = Array.from({ length: 121 }, (_, i) => { const t = i / 120; return { x: o * lerp(2.5, -2.5, t), y: .15 + 1.05 * Math.sin(t * Math.PI * 2.5) * (1 - .35 * t), z: .02 }; });
   }
   restZ() { return .06; }
+  want() { const s = this.sim, n = s.N; return this.step === 0 || this.step === 3 ? s.D : this.step === 1 ? n : ['L', 'R'].find(k => dist(s.i[k], this.spots[k]) >= this.R) || null; }
   keys() { return this.step === 0 ? [this.sim.D] : this.step === 1 ? [this.sim.N] : ['L', 'R']; }
   update(dt) {
     this.coach(dt); const s = this.sim;
@@ -84,6 +87,8 @@ export class Beads extends Exercise {
     this.drops = 0;
   }
   restZ(i) { return i.closed ? .42 : .62; }
+  want() { const s = this.sim, b = this.beads.find(b => b.by); return !b ? s.N : b.by.k === s.D ? b.passed ? s.D : s.N : s.D; }
+  letGo(i) { i.hold.by = null; i.hold.passed = false; super.letGo(i); }
   onClose(i) {
     const s = this.sim; let b = null, d = 1e9; for (const q of this.beads) if (!q.well) { const e = dist(q, i); if (e < d) { d = e; b = q; } }
     if (!b || d > this.r * 1.35) return;
@@ -140,6 +145,8 @@ export class Clock extends Exercise {
   }
   surf(x, y) { return this.zc; }
   restZ(i) { return this.needle.pass || this.needle.by ? this.zc + .25 : .15; }
+  want() { return this.sim.D; }
+  letGo(i) { this.needle.release(i); }
   onClose(i) { const had = !!this.needle.pass; if (this.needle.grab(i) && had) this.regrips++; }
   onOpen(i) { this.needle.release(i); }
   onThrough() {
@@ -202,6 +209,8 @@ class Suturing extends Exercise {
   floorAt(x, y) { return this.v.surf(x, y); }
   restZ(i) { return this.v.surf(i.x, i.y) + .02 * this.H; }
   site() { return this.cfg.sites[this.i]; }
+  want() { return this.tying || this.flowing !== undefined ? null : this.sim.D; }
+  letGo(i) { this.needle.release(i); }
   onClose(i) { if (!this.tying) this.needle.grab(i); }
   onOpen(i) { this.needle.release(i); }
   frame() { // the needle in the vessel's own frame
@@ -332,6 +341,8 @@ export class Knot extends Exercise {
   floor = (x, y) => this.v.surf(x, y);
   surf(x, y) { return this.v.surf(x, y); }
   restZ(i) { return Math.max(this.v.surf(i.x, i.y), this.phase === 'wind' ? 2.12 : 0) + .16; }
+  want() { return this.phase === 'take' || this.phase === 'wind' && this.loops < this.need ? this.sim.N : this.phase === 'wind' ? this.sim.D : null; }
+  letGo() { this.reset(); }
   get tail() { const q = this.short.p; return q[q.length - 2]; }
   onClose(i) {
     const s = this.sim;

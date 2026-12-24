@@ -29,7 +29,7 @@ export class Stage {
     this.root = new T.Group(); this.scene.add(this.root);
     this.inst = { L: new Instrument('L'), R: new Instrument('R') };
     this.scene.add(this.inst.L.obj, this.inst.R.obj);
-    this.H = 8; this.H1 = 8; this.focus = 0; this.px = 1;
+    this.top = 2; this.H = 8; this.H1 = 8; this.focus = 0; this.px = 1;
     this.ray = new T.Raycaster(); this.v = new T.Vector3(); this.place();
   }
   setView(H, focus = 0, snap = false) { this.H1 = H; this.focus = focus; if (snap) this.H = H; this.place(); }
@@ -43,12 +43,22 @@ export class Stage {
     this.key.shadow.normalBias = this.H * .003;
   }
   resize() {
-    const w = Math.max(200, this.canvas.clientWidth), d = Math.min(devicePixelRatio || 1, 2);
-    if (this.w === w && this.d === d) return;
-    this.w = w; this.d = d;
-    this.renderer.setPixelRatio(d); this.renderer.setSize(w, w, false);
+    const w = Math.max(200, this.canvas.clientWidth), d = Math.min(devicePixelRatio || 1, 2), q = Math.min(d, this.top);
+    if (this.w === w && this.d === d && this.q === q) return;
+    this.w = w; this.d = d; this.q = q;
+    this.renderer.setPixelRatio(q); this.renderer.setSize(w, w, false);
     this.overlay.width = this.overlay.height = Math.round(w * d);
   }
+  // Watches the frame rate and draws a coarser picture on slow machines. A step that does not help is taken back.
+  pace(ms) {
+    if (this.settled || ms > 1000) return; const q = this.gaps; q.push(ms); this.span += ms; if (this.span < 1800 || q.length < 6) return;
+    const a = q.sort((x, y) => x - y)[q.length >> 1]; this.gaps = []; this.span = 0; // the middle value, so one hitch does not count
+    if (this.was && a > this.was.a * .88) { this.detail(this.was.top); this.settled = true; return; }
+    if (a < 26 || this.q <= .75) { this.was = null; return; }
+    this.was = { a, top: this.top }; this.detail(this.q > 1.5 ? 1.5 : this.q > 1 ? 1 : .75);
+  }
+  gaps = []; span = 0;
+  detail(top) { this.top = top; const s = this.key.shadow, m = top > 1 ? 2048 : 1024; if (s.mapSize.x !== m) { s.mapSize.set(m, m); s.map?.dispose(); s.map = null; } }
   clear() {
     this.root.traverse(o => { o.geometry?.dispose(); if (o.material && !o.material.keep) o.material.dispose(); });
     this.root.clear();
