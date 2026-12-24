@@ -47,7 +47,7 @@ const newHand = () => ({ seen: 0, x: .5, y: .5, roll: 0, pinch: 1, fx: new OneEu
 // Turns two sets of landmarks into two instrument commands.
 export class HandInput {
   constructor() {
-    this.hand = { L: newHand(), R: newHand() }; this.overhead = false; this.smooth = .5; this.travel = .42;
+    this.hand = { L: newHand(), R: newHand() }; this.mode = 'front'; this.smooth = .5; this.travel = .42;
     this.cal = null; this.phase = null; this.t = 0; this.aspect = 4 / 3; this.running = false;
   }
   async start(video, deviceId) {
@@ -66,12 +66,15 @@ export class HandInput {
     const dt = this.t ? (now - this.t) / 1000 : 1 / 30; this.t = now;
     this.feed(landmarker.detectForVideo(v, now).landmarks || [], dt, now);
   }
-  // Facing the operator the picture is mirrored; from above it is not.
+  // Facing the operator the picture is mirrored; from above it is not, and it may be upside down.
   feed(list, dt, now) {
     const seen = list.map(lm => {
-      const P = lm.map(p => ({ x: (this.overhead ? p.x : 1 - p.x) * this.aspect, y: 1 - p.y }));
+      const P = lm.map(p => ({ x: (this.mode === 'over' ? p.x : 1 - p.x) * this.aspect, y: this.mode === 'turned' ? p.y : 1 - p.y }));
       const d = (a, b) => Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y), palm = Math.max(d(0, 9), d(0, 5), d(5, 17) * 1.35, 1e-3);
-      return { x: (P[4].x + P[8].x) / 2, y: (P[4].y + P[8].y) / 2, cx: (P[0].x + P[9].x) / 2, cy: (P[0].y + P[9].y) / 2, roll: Math.atan2(P[9].y - P[0].y, P[9].x - P[0].x), pinch: d(4, 8) / palm, lm: P };
+      // Where the fingertips meet, seen from the knuckles and turned upright. Calibration uses it to cancel the shift that pinching causes.
+      const roll = Math.atan2(P[9].y - P[0].y, P[9].x - P[0].x), mx = (P[4].x + P[8].x) / 2 - (P[2].x + P[5].x) / 2, my = (P[4].y + P[8].y) / 2 - (P[2].y + P[5].y) / 2, c = Math.cos(roll), s = Math.sin(roll);
+      const tx = (P[4].x + P[8].x) / 2 - P[0].x, ty = (P[4].y + P[8].y) / 2 - P[0].y;
+      return { arm: [tx * c + ty * s, ty * c - tx * s], off: [(mx * c + my * s) / palm, (my * c - mx * s) / palm], palm, x: (P[4].x + P[8].x) / 2, y: (P[4].y + P[8].y) / 2, cx: (P[0].x + P[9].x) / 2, cy: (P[0].y + P[9].y) / 2, roll, pinch: d(4, 8) / palm, lm: P };
     });
     let pair = {};
     if (seen.length >= 2) {
@@ -86,34 +89,47 @@ export class HandInput {
       const h = this.hand[k], o = pair[k]; if (!o) { if (now - h.seen > 200) h.lm = null; continue; }
       if (now - h.seen > 500) { h.fx.reset(); h.fy.reset(); h.fr.reset(); h.fp.reset(); }
       const m = 3.2 - 2.7 * this.smooth; h.fx.min = h.fy.min = m; h.fx.beta = h.fy.beta = 9 - 5 * this.smooth;
-      h.x = h.fx.next(o.x, dt); h.y = h.fy.next(o.y, dt); h.pinch = h.fp.next(o.pinch, dt);
+      h.pinch = h.fp.next(o.pinch, dt); h.off = o.off; h.arm = o.arm; h.palm = o.palm;
+      const w = this.cal ? this.shift(this.cal[k], o.pinch, o.roll) : [0, 0]; h.x = h.fx.next(o.x + w[0], dt); h.y = h.fy.next(o.y + w[1], dt);
       h.rollRaw = h.rollRaw === undefined ? o.roll : h.rollRaw + angDiff(o.roll, h.rollRaw); h.roll = h.fr.next(h.rollRaw, dt);
       h.cx = o.cx; h.cy = o.cy; h.lm = o.lm; h.seen = now;
       if (this.cal) { const c = this.cal[k], lo = c.shut + (c.open - c.shut) * .32, hi = c.shut + (c.open - c.shut) * .5; h.closed = h.closed ? h.pinch < hi : h.pinch < lo; }
     }
     if (this.phase) this.calStep(dt, pair);
   }
+  // Closing the fingers moves the point between them, and turning the hand swings it round the wrist.
+  // Both would drag the instrument off target, so they are measured in calibration and taken back out.
+  shift(c, pinch, roll) {
+    const g = clamp((pinch - c.shut) / (c.open - c.shut || 1), 0, 1.3), a = -(c.offOpen[0] - c.offShut[0]) * g * c.palm, b = -(c.offOpen[1] - c.offShut[1]) * g * c.palm;
+    const C = Math.cos(roll), S = Math.sin(roll), dc = Math.cos(c.home[2]) - C, ds = Math.sin(c.home[2]) - S, [u, v] = c.arm;
+    return [a * C - b * S + u * dc - v * ds, a * S + b * C + u * ds + v * dc];
+  }
   calStep(dt, pair) {
     const f = this.phase, both = pair.L && pair.R; if (!both) { f.t = Math.max(0, f.t - dt); return; }
     const L = this.hand.L, R = this.hand.R;
     // Each pose has to look right before its timer runs.
+    f.wait = f.t < .05 ? (f.wait || 0) + dt : 0;
     if (f.i === 2 && !(L.pinch < f.open.L * .62 && R.pinch < f.open.R * .62)) return;
     if (f.i === 1 && !(L.pinch > .35 && R.pinch > .35)) return;
-    f.t += dt; if (f.t > .4) for (const k of 'LR') f.s[k].push([this.hand[k].x, this.hand[k].y, this.hand[k].roll, this.hand[k].pinch]);
+    f.t += dt; if (f.t > .4) for (const k of 'LR') f.s[k].push([this.hand[k].x, this.hand[k].y, this.hand[k].roll, this.hand[k].pinch, ...this.hand[k].off, this.hand[k].palm, ...this.hand[k].arm]);
     if (f.t < 1.5) return;
     const med = (k, j) => { const a = f.s[k].map(v => v[j]).sort((x, y) => x - y); return a[a.length >> 1]; };
-    if (f.i === 0) f.home = { L: [0, 1, 2].map(j => med('L', j)), R: [0, 1, 2].map(j => med('R', j)) };
-    if (f.i === 1) f.open = { L: med('L', 3), R: med('R', 3) };
+    if (f.i === 0) f.home = { L: [0, 1, 2, 3].map(j => med('L', j)), R: [0, 1, 2, 3].map(j => med('R', j)) }, f.arm = { L: [med('L', 7), med('L', 8)], R: [med('R', 7), med('R', 8)] };
+    if (f.i === 1) { f.open = { L: med('L', 3), R: med('R', 3) }; f.off = { L: [med('L', 4), med('L', 5)], R: [med('R', 4), med('R', 5)] }; }
     if (f.i === 2) {
-      this.cal = {}; for (const k of 'LR') this.cal[k] = { home: f.home[k], open: f.open[k], shut: med(k, 3) };
+      this.cal = {}; for (const k of 'LR') {
+        const c = this.cal[k] = { home: f.home[k], open: f.open[k], shut: med(k, 3), offOpen: f.off[k], offShut: [med(k, 4), med(k, 5)], palm: med(k, 6), arm: f.arm[k] }, g = clamp((c.home[3] - c.shut) / (c.open - c.shut || 1), 0, 1.3) * c.palm;
+        c.arm = [0, 1].map(j => f.arm[k][j] - (c.offOpen[j] - c.offShut[j]) * g); const w = this.shift(c, c.home[3], c.home[2]); // wrist to closed fingertips
+        c.home[0] += w[0]; c.home[1] += w[1]; this.hand[k].fx.reset(); this.hand[k].fy.reset();
+      }
       this.phase = null; this.onCal?.(); return;
     }
-    f.i++; f.t = 0; f.s = { L: [], R: [] };
+    f.i++; f.t = 0; f.wait = 0; f.s = { L: [], R: [] };
   }
   // -> millimetre targets for the current exercise
   read(k, H, now) {
     const h = this.hand[k], c = this.cal?.[k]; if (!c) return null;
     const g = H / this.travel, sx = k === 'R' ? 1 : -1;
-    return { live: now - h.seen < 350, x: sx * H * .2 + (h.x - c.home[0]) * g, y: -H * .1 + (h.y - c.home[1]) * g, roll: clamp(angDiff(h.roll, c.home[2]) * 1.15, -rad(80), rad(80)), closed: h.closed, grip: clamp((h.pinch - c.shut) / (c.open - c.shut || 1), 0, 1) };
+    return { live: now - h.seen < 350, x: sx * H * .24 + (h.x - c.home[0]) * g, y: -H * .14 + (h.y - c.home[1]) * g, roll: clamp(angDiff(h.roll, c.home[2]) * 1.15, -rad(80), rad(80)), closed: h.closed, grip: clamp((h.pinch - c.shut) / (c.open - c.shut || 1), 0, 1) };
   }
 }

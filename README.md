@@ -1,5 +1,9 @@
 # Ten-Oh, a microsurgical skills trainer
 
+By **Abdullah Itayem**
+
+![A 1 mm vessel in the microscope view](preview.jpg)
+
 A microsurgery simulator that runs in the browser. You steer a pair of jeweller's forceps and a needle holder through a microscope view, with both hands on a webcam, or with a mouse or finger. The name comes from 10-0 suture.
 
 **Status:** early practice tool. It has not been validated against real microsurgery, and a good score does not show clinical competence.
@@ -23,6 +27,9 @@ The site is static, with no build step. Serve the folder over HTTPS or localhost
 
     npm start        # http://localhost:8123
     npm test         # calibration and hand-mapping checks
+    node tests/play.mjs   # a scripted operator plays all six exercises, directly and through simulated webcam hands
+
+The last one needs Playwright (`npm i --no-save playwright`) and the site running.
 
 ## How it fits together
 
@@ -50,8 +57,14 @@ All sizes are in millimetres. To add an exercise, extend `Exercise` in `js/exerc
 
 ## Privacy
 
-Video is processed in the browser and is never uploaded or stored.
+Video is processed in the browser and is never uploaded or stored. The site makes no requests to other servers.
+
+## Citing and reuse
+
+Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.1.0, 2026. See `CITATION.cff`.
+
+© 2026 Abdullah Itayem. No open-source licence has been chosen yet, so the code can be read but not reused without permission.
 
 ## Third-party parts
 
-[three.js](https://threejs.org) 0.187 (MIT) and [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) 0.10.21 with its hand landmark model (Apache 2.0). See `vendor/NOTICE.md`.
+[three.js](https://threejs.org) 0.187 (MIT) and [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) 0.10.21 with its hand landmark model (Apache 2.0). See `vendor/NOTICE.md`. The Barlow typefaces are under the SIL Open Font License, in `fonts/OFL.txt`.

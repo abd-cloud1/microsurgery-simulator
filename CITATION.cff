@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it as below.
+title: "Ten-Oh: a browser-based microsurgical skills trainer"
+type: software
+version: 0.1.0
+date-released: 2026-12-24
+authors:
+  - family-names: Itayem
+    given-names: Abdullah
+repository-code: https://github.com/abd-cloud1/microsurgery-simulator

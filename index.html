@@ -3,17 +3,20 @@
 <title>Ten-Oh microsurgery trainer</title>
 <meta name="claude:search" content="A microsurgical skills simulator that runs in the browser. You steer forceps and a needle holder with your hands on a webcam, or with a mouse, through a round microscope view on a yellow background sheet. Six exercises: steady tip, bead transfer, round the clock, single stitch, instrument tie and vessel anastomosis, each with lapses, time and motion measured.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<meta name="author" content="Abdullah Itayem">
+<meta name="description" content="Practise microsurgery in your browser. Steer forceps and a needle holder with your hands on a webcam, or with a mouse, through six exercises from a steady tip to a 1 mm vessel anastomosis.">
+<meta property="og:type" content="website"><meta property="og:title" content="Ten-Oh, a microsurgical skills trainer"><meta property="og:description" content="Six microsurgery exercises in the browser, steered with your hands on a webcam. By Abdullah Itayem.">
+<meta property="og:url" content="https://abd-cloud1.github.io/microsurgery-simulator/"><meta property="og:image" content="https://abd-cloud1.github.io/microsurgery-simulator/preview.jpg"><meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0d4a50"><link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css"></head>
 <body>
-<header><h1>Ten-Oh</h1><p>Microsurgical skills trainer</p><nav id="tabs" aria-label="Exercises"></nav></header>
+<header><h1>Ten-Oh</h1><p>Microsurgical skills trainer by <b>Abdullah Itayem</b></p><nav id="tabs" aria-label="Exercises"></nav></header>
 <main>
   <section class="scope" aria-label="Microscope view">
-    <div class="field" id="field" tabindex="0" role="application" aria-label="Operating field. Move the pointer to steer the instrument, press to close it, space to change hands.">
+    <div class="eye"><div class="field" id="field" tabindex="0" role="application" aria-label="Operating field. Move the pointer to steer the instrument, press to close it, space to change hands.">
       <canvas id="gl"></canvas><canvas id="ov"></canvas>
-      <div class="msg" id="loading">Setting up the microscope</div>
-      <div class="result" id="result" hidden></div>
-    </div>
+      <div class="msg" id="loading">Setting up the microscope<noscript>. This trainer needs JavaScript to run.</noscript></div>
+    </div><div class="result" id="result" hidden></div></div>
     <p class="coach" id="coach" role="status"></p>
     <div class="touch" id="touch"><button id="tSwap" type="button">Other hand</button><button id="tLeft" type="button" aria-label="Turn left">Turn left</button><button id="tRight" type="button" aria-label="Turn right">Turn right</button><button id="tGrip" type="button" class="main">Close jaws</button></div>
   </section>
@@ -31,7 +34,7 @@
       <p id="camInfo">Use your webcam to steer both instruments at once. Pinch to close the jaws. The picture stays on this computer.</p>
       <div class="row"><button id="camOn" type="button" class="main">Use my webcam</button><button id="camCal" type="button" hidden>Calibrate again</button><button id="camOff" type="button" hidden>Use the mouse</button></div>
       <label id="camPick" hidden>Camera <select id="camSel"></select></label>
-      <ul class="keys" id="keys"><li><b>Move</b> steer the tip</li><li><b>Hold click</b> close the jaws</li><li><b>Wheel, or Q and E</b> turn the hand</li><li><b>Space</b> change hands; the other stays put</li></ul>
+      <ul class="keys" id="keys"><li><b>Move</b> steer the tip</li><li><b>Hold click</b> close the jaws</li><li><b>Wheel, or Q and E</b> turn the hand</li><li><b>Space</b> change hands; the other stays put</li><li><b>Arrow keys and G</b> steer and grip without a mouse</li></ul>
     </section>
     <details>
       <summary>Settings</summary>
@@ -41,7 +44,7 @@
       <label class="chk"><input type="checkbox" id="toggle"> Click once to close, again to open</label>
       <label>Tremor filter <input type="range" id="smooth" min="0" max="1" step=".05" value=".5"></label>
       <label>Hand travel needed <input type="range" id="travel" min=".22" max=".7" step=".02" value=".42"></label>
-      <label>Camera position <select id="view"><option value="front">In front of me</option><option value="over">Above my hands</option></select></label>
+      <label>Camera position <select id="view"><option value="front">In front of me</option><option value="over">Above my hands</option><option value="turned">Above my hands, picture upside down</option></select></label>
     </details>
   </aside>
 </main>
@@ -57,10 +60,11 @@
     <p>The aim for each bite is <a href="https://plasticsurgery.stanford.edu/education/microsurgery/suturing.html">three times the needle's thickness</a>. Eight stitches on the 1 mm vessel means one every 45°. Round the clock is adapted from <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6146574">a published nine-needle test</a>.</p></article>
   <article><h2>Setting up the camera</h2>
     <p>Sit with light on your hands, not behind them. Keep both hands in the picture with the thumb and first finger facing the lens. A small movement of the hand is enough.</p>
-    <p>For a position closer to real work, fix a camera above the table looking down, rest your wrists, and choose “Above my hands” in Settings.</p></article>
+    <p>For a position closer to real work, fix a camera above the table looking down, rest your wrists, and choose “Above my hands” in Settings. If your hands appear at the top of the picture, choose the upside-down option.</p></article>
   <article><h2>What this is not</h2>
     <p>This is an early practice tool. It has not been validated against real microsurgery, and a good score here does not show clinical competence. It gives no sense of touch. A webcam also adds its own jitter, so compare your wobble only with your own earlier runs on the same set-up.</p>
     <p>It is meant to sit beside bench training on silicone, chicken vessels and supervised practice.</p></article>
 </div></section>
+<footer class="foot"><div><p>© 2026 Abdullah Itayem. <a href="https://github.com/abd-cloud1/microsurgery-simulator">Source code</a></p><p>Cite as: Itayem A. Ten-Oh: a browser-based microsurgical skills trainer. Version 0.1.0, 2026.</p></div></footer>
 <script type="module" src="js/main.js"></script>
 </body></html>

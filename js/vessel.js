@@ -92,7 +92,9 @@ export class Vessel {
   }
 }
 
+let wallTex; // drawn once and shared by every vessel
 function wallTexture() {
+  if (wallTex) return wallTex;
   const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d');
   g.fillStyle = '#efb3a4'; g.fillRect(0, 0, 1024, 512);
   for (let i = 0; i < 260; i++) { const x = Math.random() * 1024, y = Math.random() * 512, r = 20 + Math.random() * 70, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, Math.random() < .5 ? 'rgba(255,222,208,.22)' : 'rgba(214,112,104,.14)'); q.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
@@ -100,5 +102,5 @@ function wallTexture() {
   const vein = (x, y, a, w, n) => { for (let i = 0; i < n; i++) { const nx = x + Math.cos(a) * 9, ny = y + Math.sin(a) * 9; g.strokeStyle = 'rgba(176,42,48,.42)'; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); x = nx; y = ny; a += (Math.random() - .5) * .5; if (w > .9 && Math.random() < .09) vein(x, y, a + (Math.random() < .5 ? .8 : -.8), w * .6, n * .4); } };
   for (let i = 0; i < 15; i++) vein(Math.random() * 1024, Math.random() * 512, Math.random() < .5 ? .1 : Math.PI, 2.2, 46);
   for (let i = 0; i < 900; i++) { g.strokeStyle = 'rgba(255,240,232,.13)'; g.lineWidth = 1; const x = Math.random() * 1024, y = Math.random() * 512; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - .5) * 8, y + 18 + Math.random() * 30); g.stroke(); }
-  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; return t;
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; return wallTex = t;
 }

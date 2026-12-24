@@ -12,7 +12,7 @@ export class Sim {
   constructor(stage) { this.stage = stage; this.guides = true; this.handed = 'R'; this.ex = null; }
   get D() { return this.handed; } get N() { return other(this.handed); }
   start(ex) {
-    this.stage.clear(); this.ex = ex; this.H = ex.H; this.k = (ex.H / 5) ** .75; this.metrics = new Metrics(); this.over = false;
+    this.stage.clear(); this.ex = ex; this.H = ex.H; this.k = (ex.H / 5) ** .75; this.metrics = new Metrics(); this.started = false;
     const h = this.H, p = { L: { x: -.24 * h, y: -.14 * h }, R: { x: .24 * h, y: -.14 * h } };
     this.i = {}; for (const k of 'LR') {
       this.i[k] = { k, ...p[k], z: .1 * h, hx: p[k].x, hy: p[k].y, ox: 0, oy: 0, yaw: BASE[k], roll: 0, gap: 1, closed: false, live: true, hold: null, lock: false, v: 0, zt: null };
@@ -26,14 +26,17 @@ export class Sim {
     for (const k of 'LR') {
       const i = this.i[k], c = cmds[k]; i.live = !!c?.live; if (!i.live) continue;
       const m = Math.hypot(c.x, c.y), lim = this.H * .62, f = m > lim ? lim / m : 1, px = i.x, py = i.y;
-      i.hx = c.x * f; i.hy = c.y * f; i.roll = c.roll;
+      const q = this.camera ? 1 - Math.exp(-32 * dt) : 1; // the camera is slower than the screen, so glide between its readings
+      i.hx += (c.x * f - i.hx) * q; i.hy += (c.y * f - i.hy) * q; i.roll += (c.roll - i.roll) * q;
       if (!i.lock) { i.ox = damp(i.ox, 0, 5, dt); i.oy = damp(i.oy, 0, 5, dt); i.x = i.hx + i.ox; i.y = i.hy + i.oy; i.yaw = BASE[k] + i.roll; }
       i.v = damp(i.v, Math.hypot(i.x - px, i.y - py) / Math.max(dt, 1e-3), 14, dt);
       i.grip = c.grip;
       if (c.closed !== i.closed) { i.closed = c.closed; c.closed ? ex.onClose?.(i) : ex.onOpen?.(i); }
     }
+    // The clock waits for the first real movement, so reading the instructions costs nothing.
+    if (!this.started) this.started = 'LR'.split('').some(k => this.i[k].live && (this.i[k].closed || Math.hypot(this.i[k].hx - this.startPos[k].x, this.i[k].hy - this.startPos[k].y) > this.H * .04));
     if (!ex.done) {
-      this.metrics.update(dt, { L: this.tip('L'), R: this.tip('R') });
+      if (this.started) this.metrics.update(dt, { L: this.tip('L'), R: this.tip('R') });
       ex.update(dt); if (ex.done) this.finish?.(ex);
     } else ex.after?.(dt);
     for (const k of 'LR') this.drawInst(this.i[k], dt);

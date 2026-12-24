@@ -18,7 +18,12 @@ export class Rope {
   lay(fn, exact) { this.p.forEach((q, i) => { const v = fn(i / (this.n - 1)); q.x = q.a = v.x; q.y = q.b = v.y; q.z = q.c = v.z || 0; });
     if (exact) { this.draw(); return; } let l = 0; for (let i = 1; i < this.n; i++) l += Math.hypot(this.p[i].x - this.p[i - 1].x, this.p[i].y - this.p[i - 1].y, this.p[i].z - this.p[i - 1].z);
     const o = this.p[0], k = this.len / (l || 1); for (const q of this.p) { q.x = q.a = o.x + (q.x - o.x) * k; q.y = q.b = o.y + (q.y - o.y) * k; } this.draw(); } // stretch the curve to the thread's length so it starts without kinks
-  step(dt, floor) {
+  step(dt, floor) { // fixed steps, so the thread behaves the same on a 60 Hz and a 144 Hz screen
+    this.acc = Math.min(.05, (this.acc || 0) + dt); while (this.acc >= 1 / 60) { this.acc -= 1 / 60; this.tick(1 / 60, floor); }
+    for (const [k, i] of [[0, 0], [1, this.n - 1]]) if (this.pin[k]) set(this.p[i], this.pin[k]);
+    this.draw();
+  }
+  tick(dt, floor) {
     const P = this.p, n = this.n, L = this.len / (n - 1), sub = 2, h = Math.min(dt, .033) / sub;
     for (let s = 0; s < sub; s++) {
       for (const q of P) {
@@ -36,7 +41,6 @@ export class Rope {
       }
       if (this.pin[0]) set(P[0], this.pin[0]); if (this.pin[1]) set(P[n - 1], this.pin[1]);
     }
-    this.draw();
   }
   draw() {
     const S = this.p, P = this.q, n = this.m, last = this.n - 1, k = this.sides;

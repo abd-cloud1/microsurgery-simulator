@@ -32,7 +32,7 @@ export class Steady extends Exercise {
     this.coach(dt); const s = this.sim;
     if (this.step < 3) {
       const ks = this.keys(), ok = ks.every(k => s.i[k].live && dist(s.i[k], this.spots[k]) < this.R);
-      if (ok) { this.hold += dt; this.was = true; for (const k of ks) this.samples[k].push([s.i[k].x, s.i[k].y]); this.hint = 'Good. Keep the tip still and breathe normally.'; }
+      if (ok) { this.hold += dt; this.was = true; this.tick = (this.tick || 0) + dt; if (this.tick >= 1 / 30) { this.tick %= 1 / 30; for (const k of ks) this.samples[k].push([s.i[k].x, s.i[k].y]); } this.hint = 'Good. Keep the tip still and breathe normally.'; }
       else { if (this.was && this.hold > .4) { s.lapse('drift', 'Tip drifted out of the ring'); this.was = false; } this.hold = Math.max(0, this.hold - dt * 1.5); this.hint = ks.length > 1 ? 'Bring both tips into their rings.' : `Move the ${ks[0] === 'L' ? 'left' : 'right'} tip into the ring.`; }
       if (this.hold >= 5) {
         for (const k of ks) this.dev.push(tremor(this.samples[k])); this.samples = { L: [], R: [] }; this.hold = 0; this.was = false; this.step++;
@@ -63,7 +63,7 @@ export class Steady extends Exercise {
   }
 }
 function tremor(a) { // RMS distance from a short moving average, so slow drift is not counted as wobble
-  if (a.length < 12) return 0; let s = 0, n = 0; for (let i = 5; i < a.length - 5; i++) { let x = 0, y = 0; for (let j = -5; j <= 5; j++) { x += a[i + j][0]; y += a[i + j][1]; } s += (a[i][0] - x / 11) ** 2 + (a[i][1] - y / 11) ** 2; n++; } return Math.sqrt(s / n);
+  if (a.length < 12) return 0; let s = 0, n = 0; for (let i = 3; i < a.length - 3; i++) { let x = 0, y = 0; for (let j = -3; j <= 3; j++) { x += a[i + j][0]; y += a[i + j][1]; } s += (a[i][0] - x / 7) ** 2 + (a[i][1] - y / 7) ** 2; n++; } return Math.sqrt(s / n);
 }
 
 /* 2 ─ pick up a bead, pass it to the other hand, place it */
@@ -257,7 +257,7 @@ class Suturing extends Exercise {
     const r = this.pend, s = this.sim, id = this.ideal; this.pend = null; if (short) s.lapse('tail', 'Tail left too short to tie');
     r.angle = deg(r.a); r.ok = true; const bad = (c, t) => { s.lapse(c, t); r.ok = false; };
     if (r.in > id * 2 || r.out > id * 2) bad('wide', 'Bite too wide'); if (r.in < id * .42 || r.out < id * .42) bad('shallow', 'Bite too close to the edge');
-    if (Math.abs(r.in - r.out) > id * .9) bad('uneven', 'Bites unequal on the two sides'); if (r.angle > 38) bad('oblique', 'Oblique stitch'); if (r.torn) r.ok = false;
+    if (Math.abs(r.in - r.out) > id * .84) bad('uneven', 'Bites unequal on the two sides'); if (r.angle > 38) bad('oblique', 'Oblique stitch'); if (r.torn) r.ok = false;
     this.recs.push(r); this.v.addStitch(r); this.thread.lead?.remove(); this.thread.lead = null; this.thread.rope.mesh.visible = false; this.tying = 1.3; this.flash(r.ok ? 'Good stitch.' : 'Stitch placed. Check the notes at the end.');
     if (this.needle.by) { const i = this.needle.by; if (i.k !== s.D) { this.needle.drop(); } }
   }

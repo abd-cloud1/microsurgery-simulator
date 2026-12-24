@@ -1,3 +1,4 @@
+// Ten-Oh, a microsurgical skills trainer. © 2026 Abdullah Itayem.
 // Page wiring: picks the exercise, runs the clock, shows coaching, results and history.
 import { Stage } from './scene.js';
 import { Sim } from './sim.js';
@@ -54,7 +55,7 @@ $('csv').onclick = async () => { const t = ['exercise,finished,seconds,lapses,ti
 $('wipe').onclick = () => { if ($('wipe').dataset.sure) { history = []; store.set('log', history); drawLog(); delete $('wipe').dataset.sure; $('wipe').textContent = 'Clear history'; } else { $('wipe').dataset.sure = 1; $('wipe').textContent = 'Press again to clear'; setTimeout(() => { delete $('wipe').dataset.sure; $('wipe').textContent = 'Clear history'; }, 3000); } };
 
 // ---- settings
-const save = () => { store.set('set', set); pointer.toggle = set.toggle; hands.smooth = set.smooth; hands.travel = set.travel; hands.overhead = set.view === 'over'; sim.guides = set.guides; $('camView').classList.toggle('mirror', !hands.overhead); };
+const save = () => { store.set('set', set); pointer.toggle = set.toggle; hands.smooth = set.smooth; hands.travel = set.travel; hands.mode = set.view; sim.guides = set.guides; $('camView').className = `view ${set.view}`; };
 for (const id of ['guides', 'lefty', 'toggle']) { $(id).checked = set[id]; $(id).onchange = () => { set[id] = $(id).checked; save(); if (id === 'lefty') begin(); }; }
 for (const id of ['smooth', 'travel']) { $(id).value = set[id]; $(id).oninput = () => { set[id] = +$(id).value; save(); }; }
 $('view').value = set.view; $('view').onchange = () => { set.view = $('view').value; save(); if (cam) hands.calibrate(); };
@@ -86,6 +87,7 @@ async function startCam(deviceId) {
 $('camOn').onclick = () => startCam(); $('camSel').onchange = () => startCam($('camSel').value); $('camCal').onclick = () => { hands.calibrate(); };
 $('camOff').onclick = () => { hands.stop(); camUI(false); begin(); }; hands.onEnd = () => { camUI(false); begin(); $('camInfo').textContent = 'The camera stopped. Turn it on again to go back to hand control.'; }; hands.onCal = () => begin();
 if (!navigator.mediaDevices?.getUserMedia) { $('camOn').hidden = true; $('camInfo').textContent = 'This browser gives no camera access, so steer with the mouse or your finger.'; }
+const SLOW = ['', 'Open them wider, with the gap facing the camera.', 'Touch thumb to first finger on both hands.'];
 const CAL = ['Hold both hands up, relaxed, where you want to work.', 'Open your thumb and first finger on both hands.', 'Now pinch both hands and hold.'];
 function drawCam(now) {
   const c = $('camOv'), g = c.getContext('2d'), W = c.width = 480, a = hands.aspect, H = c.height = Math.round(W * .75), k = Math.max(W / a, H), ox = (W - k * a) / 2, oy = (H - k) / 2;
@@ -97,7 +99,7 @@ function drawCam(now) {
   }
   const f = hands.phase, L = now - hands.hand.L.seen < 400, R = now - hands.hand.R.seen < 400;
   if (f) { g.fillStyle = '#f6c51f'; g.fillRect(0, H - 6, W * (f.i + Math.min(1, f.t / 1.5)) / 3, 6); }
-  $('camMsg').textContent = !L || !R ? L || R ? `I can only see your ${L ? 'left' : 'right'} hand.` : 'Bring both hands into the picture.' : f ? CAL[f.i] : 'Both hands tracked.';
+  $('camMsg').textContent = !L || !R ? L || R ? `I can only see your ${L ? 'left' : 'right'} hand.` : 'Bring both hands into the picture.' : f ? f.wait > 4 ? SLOW[f.i] || CAL[f.i] : CAL[f.i] : 'Both hands tracked.';
 }
 
 // ---- main loop
@@ -109,7 +111,7 @@ function commands(dt, now) {
 }
 function step(dt, now) {
   stage.begin(dt); const c = commands(dt, now); if (cam && !hands.ready) { sim.i.L.live = sim.i.R.live = false; for (const k of 'LR') stage.inst[k].obj.visible = false; } else sim.update(dt, c);
-  if (!cam && !sim.ex.done && !window.__bot) { const i = sim.i[pointer.active]; stage.ring({ x: i.x, y: i.y, z: i.z }, .035 * stage.H, 'rgba(255,255,255,.55)', { w: 1.5 }); }
+  if (!cam && !sim.ex.done && !window.__bot) { const i = sim.i[pointer.active]; if (!i.hold) stage.ring({ x: i.x, y: i.y, z: i.z }, .035 * stage.H, 'rgba(255,255,255,.55)', { w: 1.5 }); }
 }
 function ui() {
   const e = sim.ex, m = sim.metrics, w = cam && !hands.ready; $('coach').textContent = w ? 'Calibrating. Follow the note under your camera picture.' : e.done ? '' : e.hint; $('vTime').textContent = clock(m.time); $('vLapse').textContent = m.lapses.length; $('vPath').textContent = `${Math.round(m.path)} mm`;
@@ -119,4 +121,5 @@ function frame(now) {
   requestAnimationFrame(frame); if (window.__manual) return; const dt = Math.min(.05, (now - last) / 1000 || .016); last = now; step(dt, now); stage.render(); if (now - uiT > 90) { uiT = now; ui(); }
 }
 window.tenoh = { sim, stage, hands, pointer, step, ui, render: () => stage.render(), go: id => { Ex = EXERCISES.find(e => e.id === id); begin(); } };
+$('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); $('coach').textContent = 'The graphics stopped. Reload the page to carry on.'; });
 save(); drawLog(); const h0 = EXERCISES.find(e => '#' + e.id === location.hash); if (h0) Ex = h0; begin(); $('loading').remove(); requestAnimationFrame(frame);
