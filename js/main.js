@@ -1,0 +1,122 @@
+// Page wiring: picks the exercise, runs the clock, shows coaching, results and history.
+import { Stage } from './scene.js';
+import { Sim } from './sim.js';
+import { EXERCISES } from './exercises.js';
+import { PointerInput } from './input.js';
+import { HandInput, loadTracker } from './hands.js';
+
+const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('tenoh.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('tenoh.' + k, JSON.stringify(v)); } catch { } } };
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const MAGS = [10, 16, 25, 40], view = m => 200 / m; // ×40 shows a 5 mm field, ×10 a 20 mm field
+
+let stage, sim, pointer, hands = new HandInput(), Ex = EXERCISES[0], cam = false, paused = false, history = store.get('log', []);
+const set = Object.assign({ guides: true, lefty: false, toggle: false, smooth: .5, travel: .42, view: 'front' }, store.get('set', {}));
+
+try { stage = new Stage($('gl'), $('ov')); } catch (e) { $('loading').textContent = 'This browser cannot draw 3D graphics. Turn on hardware acceleration, or try a current version of Chrome, Edge, Firefox or Safari.'; throw e; }
+sim = new Sim(stage); pointer = new PointerInput($('field'), stage);
+
+$('tabs').innerHTML = EXERCISES.map(e => `<button type="button" data-id="${e.id}">${e.title}</button>`).join('');
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { Ex = EXERCISES.find(x => x.id === b.dataset.id); begin(); try { history_hash(); } catch { } } };
+const history_hash = () => { if (location.hash !== '#' + Ex.id) window.history.replaceState(null, '', '#' + Ex.id); };
+addEventListener('hashchange', () => { const x = EXERCISES.find(e => '#' + e.id === location.hash); if (x && x !== Ex) { Ex = x; begin(); } });
+$('mag').innerHTML = MAGS.map(m => `<option value="${m}">×${m}</option>`).join('');
+
+function begin() {
+  sim.handed = set.lefty ? 'L' : 'R'; sim.guides = set.guides; sim.camera = cam;
+  const ex = new Ex(), p = sim.start(ex); pointer.reset(ex.H, p); pointer.active = sim.D; if (Ex.id === 'beads' || Ex.id === 'knot') pointer.active = sim.N; pointer.height = stage.focus;
+  $('result').hidden = true; document.querySelector('.report')?.remove(); $('title').textContent = Ex.title; $('goal').textContent = Ex.goal; $('steps').innerHTML = Ex.steps.map(s => `<li>${s}</li>`).join('');
+  $('mag').value = Ex.mag; $('lastLapse').textContent = ''; for (const b of document.querySelectorAll('.turn')) b.hidden = Ex.id !== 'vessel';
+  for (const b of $('tabs').children) { const on = b.dataset.id === Ex.id; b.setAttribute('aria-current', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } grip();
+}
+sim.moving = k => cam || k === pointer.active;
+sim.onLapse = t => { $('lastLapse').textContent = t; };
+sim.finish = ex => {
+  const m = sim.metrics, r = ex.report(), prev = history.filter(h => h.id === Ex.id), rec = { id: Ex.id, at: Date.now(), time: +m.time.toFixed(1), lapses: m.lapses.length, path: Math.round(m.path), moves: m.moves, input: cam ? 'webcam' : 'mouse' };
+  history.push(rec); history = history.slice(-400); store.set('log', history); drawLog();
+  const best = prev.length && prev.every(h => better(rec, h)), next = EXERCISES[EXERCISES.indexOf(Ex) + 1], codes = [...new Set(m.lapses.map(l => l.text))].map(t => `${t}${m.lapses.filter(l => l.text === t).length > 1 ? ` ×${m.lapses.filter(l => l.text === t).length}` : ''}`);
+  $('result').innerHTML = `<h2>${best ? 'Your best run yet' : 'Finished'}</h2><dl>${[['Time', clock(m.time)], ['Lapses', m.lapses.length], ...r.rows.slice(0, 3)].map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="row"><button type="button" id="again">Do it again</button>${next ? '<button type="button" id="next" class="main">Next exercise</button>' : ''}</div>`;
+  $('result').hidden = false; $('again').onclick = begin; if (next) $('next').onclick = () => { Ex = next; begin(); };
+  const tips = r.tips.filter(Boolean).slice(0, 3), el = document.createElement('div'); el.className = 'report';
+  el.innerHTML = `<div><h2>How it went</h2><ul>${(tips.length ? tips : ['Clean run. Repeat it with the guide marks off, or bring the time down without adding lapses.']).map(t => `<li>${esc(t)}</li>`).join('')}</ul>${codes.length ? `<p class="lapse">${codes.map(esc).join('. ')}.</p>` : ''}${r.table ? `<div class="scroll"><table><thead><tr>${r.table.head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${r.table.rows.map(q => `<tr>${q.slice(0, -1).map((c, i) => `<td${i === 0 && !q.at(-1) ? ' class="bad"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}</div><figure><canvas width="440" height="440"></canvas><figcaption>Path of the tips: left in white, right in teal. ${m.moves} separate movements.</figcaption></figure>`;
+  document.querySelector('.scope').append(el); trail(el.querySelector('canvas'), m);
+};
+const better = (a, b) => a.lapses < b.lapses || a.lapses === b.lapses && a.time < b.time;
+function trail(c, m) { const g = c.getContext('2d'), k = 440 / sim.H; g.lineWidth = 2; g.lineJoin = 'round'; for (const [s, col] of [['L', '#fff'], ['R', '#0d4a50']]) { g.strokeStyle = col; g.beginPath(); m.side[s].trail.forEach(([x, y], i) => { const q = [220 + x * k, 220 - y * k]; i ? g.lineTo(...q) : g.moveTo(...q); }); g.stroke(); } }
+
+function drawLog() {
+  const has = history.length > 0; $('log').hidden = $('csv').hidden = $('wipe').hidden = !has; $('logEmpty').hidden = has; if (!has) { $('trend').innerHTML = ''; return; }
+  const by = EXERCISES.map(e => ({ e, r: history.filter(h => h.id === e.id) })).filter(q => q.r.length);
+  $('trend').innerHTML = by.map(({ e, r }) => { const b = r.reduce((a, c) => better(c, a) ? c : a), l = r.slice(-14), mx = Math.max(...l.map(q => q.time)); return `<div><h3>${e.title}</h3><b>${clock(b.time)}</b> <span>best, ${b.lapses} ${b.lapses === 1 ? 'lapse' : 'lapses'}</span><div class="dots" role="img" aria-label="Time of the last ${l.length} runs">${l.map(q => `<i style="height:${(q.time / mx * 100).toFixed(0)}%"></i>`).join('')}</div></div>`; }).join('');
+  $('log').tBodies[0].innerHTML = history.slice(-12).reverse().map(h => `<tr><td>${esc(EXERCISES.find(e => e.id === h.id)?.title || h.id)}</td><td>${new Date(h.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${clock(h.time)}</td><td>${+h.lapses}</td><td>${+h.path} mm</td><td>${+h.moves}</td></tr>`).join('');
+}
+$('csv').onclick = async () => { const t = ['exercise,finished,seconds,lapses,tip_travel_mm,movements,control', ...history.map(h => [h.id, new Date(h.at).toISOString(), h.time, h.lapses, h.path, h.moves, h.input].join())].join('\n'); try { await navigator.clipboard.writeText(t); $('csv').textContent = 'Copied'; } catch { $('csv').textContent = 'Copying is blocked here'; } setTimeout(() => $('csv').textContent = 'Copy as CSV', 1800); };
+$('wipe').onclick = () => { if ($('wipe').dataset.sure) { history = []; store.set('log', history); drawLog(); delete $('wipe').dataset.sure; $('wipe').textContent = 'Clear history'; } else { $('wipe').dataset.sure = 1; $('wipe').textContent = 'Press again to clear'; setTimeout(() => { delete $('wipe').dataset.sure; $('wipe').textContent = 'Clear history'; }, 3000); } };
+
+// ---- settings
+const save = () => { store.set('set', set); pointer.toggle = set.toggle; hands.smooth = set.smooth; hands.travel = set.travel; hands.overhead = set.view === 'over'; sim.guides = set.guides; $('camView').classList.toggle('mirror', !hands.overhead); };
+for (const id of ['guides', 'lefty', 'toggle']) { $(id).checked = set[id]; $(id).onchange = () => { set[id] = $(id).checked; save(); if (id === 'lefty') begin(); }; }
+for (const id of ['smooth', 'travel']) { $(id).value = set[id]; $(id).oninput = () => { set[id] = +$(id).value; save(); }; }
+$('view').value = set.view; $('view').onchange = () => { set.view = $('view').value; save(); if (cam) hands.calibrate(); };
+$('mag').onchange = () => stage.setView(view(+$('mag').value), stage.focus);
+$('restart').onclick = begin; $('turnL').onclick = () => turnClamp(-1); $('turnR').onclick = () => turnClamp(1);
+const turnClamp = d => { const e = sim.ex; if (e.v && !e.needle?.pass && !e.pend && e.flowing === undefined) e.v.rollTo += d * Math.PI / 8; };
+
+// ---- touch buttons
+const grip = () => { $('tGrip').textContent = pointer.h[pointer.active].closed ? 'Open jaws' : 'Close jaws'; };
+$('tSwap').onclick = () => { pointer.swap(); grip(); }; $('tGrip').onclick = () => { const h = pointer.h[pointer.active]; h.closed = !h.closed; grip(); };
+for (const [id, d] of [['tLeft', 1], ['tRight', -1]]) { let t; const stop = () => clearInterval(t); $(id).onpointerdown = () => { stop(); pointer.turn(d * .05); t = setInterval(() => pointer.turn(d * .05), 40); }; $(id).onpointerup = $(id).onpointerleave = $(id).onpointercancel = stop; }
+
+// ---- webcam
+const camUI = on => { cam = on; $('camOn').hidden = on; $('camOff').hidden = $('camCal').hidden = $('camView').hidden = !on; $('keys').hidden = on; $('touch').classList.toggle('off', on); $('camPick').hidden = !on || $('camSel').options.length < 2; };
+async function startCam(deviceId) {
+  const b = $('camOn'); b.disabled = true;
+  try {
+    b.textContent = 'Allow the camera'; await hands.start($('video'), deviceId);
+    b.textContent = 'Loading hand tracking'; await loadTracker(p => { b.textContent = p < 1 ? `Loading hand tracking ${Math.round(p * 100)}%` : 'Starting'; });
+    const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'), cur = hands.stream.getVideoTracks()[0].getSettings().deviceId;
+    $('camSel').replaceChildren(...list.map((d, i) => new Option(d.label || `Camera ${i + 1}`, d.deviceId, false, d.deviceId === cur)));
+    camUI(true); hands.calibrate(); begin(); $('camInfo').textContent = 'Pinch thumb and first finger to close the jaws. Tilt the hand to turn the instrument.';
+  } catch (e) {
+    console.error(e); hands.stop(); camUI(false);
+    $('camInfo').textContent = e.name === 'NotAllowedError' ? 'The camera is blocked here. Allow it in the browser’s address bar and try again, or carry on with the mouse.' : e.name === 'NotFoundError' ? 'No camera was found. Plug one in and try again, or carry on with the mouse.' : e.name === 'NotReadableError' ? 'Another program is using the camera. Close it and try again.' : 'Hand tracking could not start in this browser. You can carry on with the mouse.';
+  }
+  b.disabled = false; b.textContent = 'Use my webcam';
+}
+$('camOn').onclick = () => startCam(); $('camSel').onchange = () => startCam($('camSel').value); $('camCal').onclick = () => { hands.calibrate(); };
+$('camOff').onclick = () => { hands.stop(); camUI(false); begin(); }; hands.onEnd = () => { camUI(false); begin(); $('camInfo').textContent = 'The camera stopped. Turn it on again to go back to hand control.'; }; hands.onCal = () => begin();
+if (!navigator.mediaDevices?.getUserMedia) { $('camOn').hidden = true; $('camInfo').textContent = 'This browser gives no camera access, so steer with the mouse or your finger.'; }
+const CAL = ['Hold both hands up, relaxed, where you want to work.', 'Open your thumb and first finger on both hands.', 'Now pinch both hands and hold.'];
+function drawCam(now) {
+  const c = $('camOv'), g = c.getContext('2d'), W = c.width = 480, a = hands.aspect, H = c.height = Math.round(W * .75), k = Math.max(W / a, H), ox = (W - k * a) / 2, oy = (H - k) / 2;
+  for (const s of 'LR') {
+    const h = hands.hand[s]; if (!h.lm) continue; const P = h.lm.map(p => [ox + p.x * k, oy + (1 - p.y) * k]);
+    g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 2; g.beginPath(); for (const [i, j] of [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 13], [13, 17], [0, 17]]) { g.moveTo(...P[i]); g.lineTo(...P[j]); } g.stroke();
+    for (const i of [4, 8]) { g.beginPath(); g.arc(...P[i], h.closed ? 9 : 6, 0, 7); g.fillStyle = h.closed ? '#f6c51f' : '#fff'; g.fill(); }
+    g.font = '600 20px "Barlow Semi Condensed",sans-serif'; g.fillStyle = '#fff'; g.fillText(s === 'L' ? 'Left' : 'Right', P[0][0] - 16, P[0][1] + 24);
+  }
+  const f = hands.phase, L = now - hands.hand.L.seen < 400, R = now - hands.hand.R.seen < 400;
+  if (f) { g.fillStyle = '#f6c51f'; g.fillRect(0, H - 6, W * (f.i + Math.min(1, f.t / 1.5)) / 3, 6); }
+  $('camMsg').textContent = !L || !R ? L || R ? `I can only see your ${L ? 'left' : 'right'} hand.` : 'Bring both hands into the picture.' : f ? CAL[f.i] : 'Both hands tracked.';
+}
+
+// ---- main loop
+let last = 0, uiT = 0;
+function commands(dt, now) {
+  if (window.__bot) return window.__bot(dt, sim);
+  if (cam) { hands.poll(now); drawCam(now); if (!hands.ready) return { L: null, R: null }; return { L: hands.read('L', sim.H, now), R: hands.read('R', sim.H, now) }; }
+  pointer.tick(dt); return { L: pointer.read('L'), R: pointer.read('R') };
+}
+function step(dt, now) {
+  stage.begin(dt); const c = commands(dt, now); if (cam && !hands.ready) { sim.i.L.live = sim.i.R.live = false; for (const k of 'LR') stage.inst[k].obj.visible = false; } else sim.update(dt, c);
+  if (!cam && !sim.ex.done && !window.__bot) { const i = sim.i[pointer.active]; stage.ring({ x: i.x, y: i.y, z: i.z }, .035 * stage.H, 'rgba(255,255,255,.55)', { w: 1.5 }); }
+}
+function ui() {
+  const e = sim.ex, m = sim.metrics, w = cam && !hands.ready; $('coach').textContent = w ? 'Calibrating. Follow the note under your camera picture.' : e.done ? '' : e.hint; $('vTime').textContent = clock(m.time); $('vLapse').textContent = m.lapses.length; $('vPath').textContent = `${Math.round(m.path)} mm`;
+  $('prog').style.width = `${(e.done ? 1 : e.progress()) * 100}%`; [...$('steps').children].forEach((l, i) => l.classList.toggle('on', i === e.step && !e.done));
+}
+function frame(now) {
+  requestAnimationFrame(frame); if (window.__manual) return; const dt = Math.min(.05, (now - last) / 1000 || .016); last = now; step(dt, now); stage.render(); if (now - uiT > 90) { uiT = now; ui(); }
+}
+window.tenoh = { sim, stage, hands, pointer, step, ui, render: () => stage.render(), go: id => { Ex = EXERCISES.find(e => e.id === id); begin(); } };
+save(); drawLog(); const h0 = EXERCISES.find(e => '#' + e.id === location.hash); if (h0) Ex = h0; begin(); $('loading').remove(); requestAnimationFrame(frame);

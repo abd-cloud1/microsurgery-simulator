@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Ten-Oh microsurgery trainer</title>
+<meta name="claude:search" content="A microsurgical skills simulator that runs in the browser. You steer forceps and a needle holder with your hands on a webcam, or with a mouse, through a round microscope view on a yellow background sheet. Six exercises: steady tip, bead transfer, round the clock, single stitch, instrument tie and vessel anastomosis, each with lapses, time and motion measured.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<header><h1>Ten-Oh</h1><p>Microsurgical skills trainer</p><nav id="tabs" aria-label="Exercises"></nav></header>
+<main>
+  <section class="scope" aria-label="Microscope view">
+    <div class="field" id="field" tabindex="0" role="application" aria-label="Operating field. Move the pointer to steer the instrument, press to close it, space to change hands.">
+      <canvas id="gl"></canvas><canvas id="ov"></canvas>
+      <div class="msg" id="loading">Setting up the microscope</div>
+      <div class="result" id="result" hidden></div>
+    </div>
+    <p class="coach" id="coach" role="status"></p>
+    <div class="touch" id="touch"><button id="tSwap" type="button">Other hand</button><button id="tLeft" type="button" aria-label="Turn left">Turn left</button><button id="tRight" type="button" aria-label="Turn right">Turn right</button><button id="tGrip" type="button" class="main">Close jaws</button></div>
+  </section>
+  <aside>
+    <section>
+      <h2 id="title"></h2><p id="goal"></p><ol id="steps"></ol>
+      <div class="bar"><i id="prog"></i></div>
+      <dl class="live"><div><dt>Time</dt><dd id="vTime">0:00</dd></div><div><dt>Lapses</dt><dd id="vLapse">0</dd></div><div><dt>Tip travel</dt><dd id="vPath">0 mm</dd></div></dl>
+      <p id="lastLapse" class="lapse" aria-live="polite"></p>
+      <div class="row"><button id="restart" type="button">Start again</button><button id="turnL" type="button" class="turn" hidden>Turn clamp back</button><button id="turnR" type="button" class="turn" hidden>Turn clamp on</button></div>
+    </section>
+    <section class="cam">
+      <h3>Your hands</h3>
+      <div class="view" id="camView" hidden><video id="video" playsinline muted></video><canvas id="camOv"></canvas><p id="camMsg"></p></div>
+      <p id="camInfo">Use your webcam to steer both instruments at once. Pinch to close the jaws. The picture stays on this computer.</p>
+      <div class="row"><button id="camOn" type="button" class="main">Use my webcam</button><button id="camCal" type="button" hidden>Calibrate again</button><button id="camOff" type="button" hidden>Use the mouse</button></div>
+      <label id="camPick" hidden>Camera <select id="camSel"></select></label>
+      <ul class="keys" id="keys"><li><b>Move</b> steer the tip</li><li><b>Hold click</b> close the jaws</li><li><b>Wheel, or Q and E</b> turn the hand</li><li><b>Space</b> change hands; the other stays put</li></ul>
+    </section>
+    <details>
+      <summary>Settings</summary>
+      <label>Magnification <select id="mag"></select></label>
+      <label class="chk"><input type="checkbox" id="guides" checked> Show guide marks</label>
+      <label class="chk"><input type="checkbox" id="lefty"> I am left-handed</label>
+      <label class="chk"><input type="checkbox" id="toggle"> Click once to close, again to open</label>
+      <label>Tremor filter <input type="range" id="smooth" min="0" max="1" step=".05" value=".5"></label>
+      <label>Hand travel needed <input type="range" id="travel" min=".22" max=".7" step=".02" value=".42"></label>
+      <label>Camera position <select id="view"><option value="front">In front of me</option><option value="over">Above my hands</option></select></label>
+    </details>
+  </aside>
+</main>
+<section class="log"><div>
+  <h2>Your progress</h2><p id="logEmpty">Finish an exercise and it is listed here, with your best run of each marked.</p>
+  <div id="trend"></div><div class="scroll"><table id="log" hidden><thead><tr><th>Exercise</th><th>When</th><th>Time</th><th>Lapses</th><th>Tip travel</th><th>Movements</th></tr></thead><tbody></tbody></table></div>
+  <div class="row"><button id="csv" type="button" hidden>Copy as CSV</button><button id="wipe" type="button" hidden>Clear history</button></div>
+</div></section>
+<section class="about"><div>
+  <article><h2>What is measured</h2>
+    <p>A lapse is a technical error, counted when it happens. For the stitches, the list follows the <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11408545/">Anastomosis Lapse Index</a>, which grades a finished join by its errors.</p>
+    <p>This trainer detects oblique stitches (more than 38° off square, <a href="https://arxiv.org/html/2508.18836v1">a threshold drawn from expert ratings</a>), bites that are too wide or unequal, uneven spacing, wall tears and knots tied too tight. It cannot see a caught back wall, a partial-thickness stitch or thread left in the lumen.</p>
+    <p>The aim for each bite is <a href="https://plasticsurgery.stanford.edu/education/microsurgery/suturing.html">three times the needle's thickness</a>. Eight stitches on the 1 mm vessel means one every 45°. Round the clock is adapted from <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6146574">a published nine-needle test</a>.</p></article>
+  <article><h2>Setting up the camera</h2>
+    <p>Sit with light on your hands, not behind them. Keep both hands in the picture with the thumb and first finger facing the lens. A small movement of the hand is enough.</p>
+    <p>For a position closer to real work, fix a camera above the table looking down, rest your wrists, and choose “Above my hands” in Settings.</p></article>
+  <article><h2>What this is not</h2>
+    <p>This is an early practice tool. It has not been validated against real microsurgery, and a good score here does not show clinical competence. It gives no sense of touch. A webcam also adds its own jitter, so compare your wobble only with your own earlier runs on the same set-up.</p>
+    <p>It is meant to sit beside bench training on silicone, chicken vessels and supervised practice.</p></article>
+</div></section>
+<script type="module" src="js/main.js"></script>
+</body></html>

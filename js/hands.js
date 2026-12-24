@@ -1,0 +1,117 @@
+// Webcam hand tracking. Everything runs in the browser: no frame leaves the computer.
+import { OneEuro } from './metrics.js';
+import { rad, clamp, angDiff } from './scene.js';
+
+const at = p => new URL(p, import.meta.url).href;
+
+async function fetchBytes(url, onBytes) {
+  const r = await fetch(url); if (!r.ok) throw new Error(`Could not load ${url.split('/').pop()} (${r.status})`);
+  if (!r.body) return new Uint8Array(await r.arrayBuffer());
+  const rd = r.body.getReader(), parts = []; let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; onBytes(value.length); }
+  const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
+}
+// MediaPipe expects its two networks inside one uncompressed bundle, so put them together here.
+function bundle(files) {
+  const crcT = Uint32Array.from({ length: 256 }, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xedb88320 ^ i >>> 1 : i >>> 1; return i >>> 0; });
+  const crc = b => { let c = ~0; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ c >>> 8; return ~c >>> 0; };
+  const out = [], dir = []; let off = 0; const enc = new TextEncoder();
+  for (const [name, data] of files) {
+    const nm = enc.encode(name), pad = (64 - (off + 30 + nm.length) % 64) % 64, extra = pad && pad < 4 ? pad + 64 : pad, c = crc(data);
+    const h = new DataView(new ArrayBuffer(30)); [[0, 0x04034b50, 4], [4, 20, 2], [14, c, 4], [18, data.length, 4], [22, data.length, 4], [26, nm.length, 2], [28, extra, 2]].forEach(([o, v, s]) => s === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true));
+    const ex = new Uint8Array(extra); if (extra) { const d = new DataView(ex.buffer); d.setUint16(0, 0xd935, true); d.setUint16(2, extra - 4, true); }
+    const d = new DataView(new ArrayBuffer(46)); [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [16, c, 4], [20, data.length, 4], [24, data.length, 4], [28, nm.length, 2], [42, off, 4]].forEach(([o, v, s]) => s === 4 ? d.setUint32(o, v, true) : d.setUint16(o, v, true));
+    dir.push(new Uint8Array(d.buffer), nm); out.push(new Uint8Array(h.buffer), nm, ex, data); off += 30 + nm.length + extra + data.length;
+  }
+  const size = dir.reduce((a, b) => a + b.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  const all = [...out, ...dir, new Uint8Array(e.buffer)], res = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let o = 0; for (const p of all) { res.set(p, o); o += p.length; } return res;
+}
+
+const TOTAL = 9574032 + 2339878 + 5478949;
+let landmarker = null;
+export async function loadTracker(onProgress) {
+  if (landmarker) return landmarker; let got = 0; const tick = n => { got += n; onProgress?.(Math.min(1, got / TOTAL)); };
+  const [lib, wasm, a, b] = await Promise.all([import('../vendor/vision_bundle.js'), fetchBytes(at('../vendor/vision_wasm_internal.wasm'), tick), fetchBytes(at('../model/hand_detector.tflite'), tick), fetchBytes(at('../model/hand_landmarks_detector.tflite'), tick)]);
+  const model = bundle([['hand_detector.tflite', a], ['hand_landmarks_detector.tflite', b]]);
+  const files = { wasmLoaderPath: at('../vendor/vision_wasm_internal.js'), wasmBinaryPath: URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' })) };
+  const make = delegate => lib.HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: model.slice(), delegate }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5 });
+  try { landmarker = await make('GPU'); } catch (e) { landmarker = await make('CPU'); }
+  return landmarker;
+}
+
+const newHand = () => ({ seen: 0, x: .5, y: .5, roll: 0, pinch: 1, fx: new OneEuro(), fy: new OneEuro(), fr: new OneEuro(.9, .3), fp: new OneEuro(3, .5), closed: false, lm: null });
+
+// Turns two sets of landmarks into two instrument commands.
+export class HandInput {
+  constructor() {
+    this.hand = { L: newHand(), R: newHand() }; this.overhead = false; this.smooth = .5; this.travel = .42;
+    this.cal = null; this.phase = null; this.t = 0; this.aspect = 4 / 3; this.running = false;
+  }
+  async start(video, deviceId) {
+    this.stop();
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 }, ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }) } });
+    this.stream = s; this.video = video; video.srcObject = s; await video.play(); this.running = true; this.last = -1;
+    s.getVideoTracks()[0].addEventListener('ended', () => { this.running = false; this.onEnd?.(); });
+  }
+  stop() { this.running = false; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; if (this.video) this.video.srcObject = null; for (const k of 'LR') this.hand[k] = newHand(); this.cal = null; this.phase = null; }
+  calibrate() { this.cal = null; this.phase = { i: 0, t: 0, s: { L: [], R: [] }, home: null, open: null }; for (const k of 'LR') this.hand[k].closed = false; }
+  get ready() { return !!this.cal; }
+
+  poll(now) {
+    const v = this.video; if (!this.running || !v || v.readyState < 2 || v.currentTime === this.last) return;
+    this.last = v.currentTime; this.aspect = v.videoWidth / v.videoHeight || 4 / 3;
+    const dt = this.t ? (now - this.t) / 1000 : 1 / 30; this.t = now;
+    this.feed(landmarker.detectForVideo(v, now).landmarks || [], dt, now);
+  }
+  // Facing the operator the picture is mirrored; from above it is not.
+  feed(list, dt, now) {
+    const seen = list.map(lm => {
+      const P = lm.map(p => ({ x: (this.overhead ? p.x : 1 - p.x) * this.aspect, y: 1 - p.y }));
+      const d = (a, b) => Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y), palm = Math.max(d(0, 9), d(0, 5), d(5, 17) * 1.35, 1e-3);
+      return { x: (P[4].x + P[8].x) / 2, y: (P[4].y + P[8].y) / 2, cx: (P[0].x + P[9].x) / 2, cy: (P[0].y + P[9].y) / 2, roll: Math.atan2(P[9].y - P[0].y, P[9].x - P[0].x), pinch: d(4, 8) / palm, lm: P };
+    });
+    let pair = {};
+    if (seen.length >= 2) {
+      const [a, b] = seen, L = this.hand.L, R = this.hand.R, D = (h, o) => Math.hypot(h.cx - o.cx, h.cy - o.cy);
+      const known = L.cx !== undefined && R.cx !== undefined && now - L.seen < 400 && now - R.seen < 400;
+      const ab = known ? D(L, a) + D(R, b) <= D(L, b) + D(R, a) : a.cx <= b.cx; pair = ab ? { L: a, R: b } : { L: b, R: a };
+    } else if (seen.length === 1) {
+      const o = seen[0], age = k => this.hand[k].cx === undefined ? 9 : Math.hypot(this.hand[k].cx - o.cx, this.hand[k].cy - o.cy);
+      const dl = age('L'), dr = age('R'); pair = { [dl === 9 && dr === 9 ? (o.cx < this.aspect / 2 ? 'L' : 'R') : dl < dr ? 'L' : 'R']: o };
+    }
+    for (const k of 'LR') {
+      const h = this.hand[k], o = pair[k]; if (!o) { if (now - h.seen > 200) h.lm = null; continue; }
+      if (now - h.seen > 500) { h.fx.reset(); h.fy.reset(); h.fr.reset(); h.fp.reset(); }
+      const m = 3.2 - 2.7 * this.smooth; h.fx.min = h.fy.min = m; h.fx.beta = h.fy.beta = 9 - 5 * this.smooth;
+      h.x = h.fx.next(o.x, dt); h.y = h.fy.next(o.y, dt); h.pinch = h.fp.next(o.pinch, dt);
+      h.rollRaw = h.rollRaw === undefined ? o.roll : h.rollRaw + angDiff(o.roll, h.rollRaw); h.roll = h.fr.next(h.rollRaw, dt);
+      h.cx = o.cx; h.cy = o.cy; h.lm = o.lm; h.seen = now;
+      if (this.cal) { const c = this.cal[k], lo = c.shut + (c.open - c.shut) * .32, hi = c.shut + (c.open - c.shut) * .5; h.closed = h.closed ? h.pinch < hi : h.pinch < lo; }
+    }
+    if (this.phase) this.calStep(dt, pair);
+  }
+  calStep(dt, pair) {
+    const f = this.phase, both = pair.L && pair.R; if (!both) { f.t = Math.max(0, f.t - dt); return; }
+    const L = this.hand.L, R = this.hand.R;
+    // Each pose has to look right before its timer runs.
+    if (f.i === 2 && !(L.pinch < f.open.L * .62 && R.pinch < f.open.R * .62)) return;
+    if (f.i === 1 && !(L.pinch > .35 && R.pinch > .35)) return;
+    f.t += dt; if (f.t > .4) for (const k of 'LR') f.s[k].push([this.hand[k].x, this.hand[k].y, this.hand[k].roll, this.hand[k].pinch]);
+    if (f.t < 1.5) return;
+    const med = (k, j) => { const a = f.s[k].map(v => v[j]).sort((x, y) => x - y); return a[a.length >> 1]; };
+    if (f.i === 0) f.home = { L: [0, 1, 2].map(j => med('L', j)), R: [0, 1, 2].map(j => med('R', j)) };
+    if (f.i === 1) f.open = { L: med('L', 3), R: med('R', 3) };
+    if (f.i === 2) {
+      this.cal = {}; for (const k of 'LR') this.cal[k] = { home: f.home[k], open: f.open[k], shut: med(k, 3) };
+      this.phase = null; this.onCal?.(); return;
+    }
+    f.i++; f.t = 0; f.s = { L: [], R: [] };
+  }
+  // -> millimetre targets for the current exercise
+  read(k, H, now) {
+    const h = this.hand[k], c = this.cal?.[k]; if (!c) return null;
+    const g = H / this.travel, sx = k === 'R' ? 1 : -1;
+    return { live: now - h.seen < 350, x: sx * H * .2 + (h.x - c.home[0]) * g, y: -H * .1 + (h.y - c.home[1]) * g, roll: clamp(angDiff(h.roll, c.home[2]) * 1.15, -rad(80), rad(80)), closed: h.closed, grip: clamp((h.pinch - c.shut) / (c.open - c.shut || 1), 0, 1) };
+  }
+}
