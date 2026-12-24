@@ -54,18 +54,25 @@ export class Vessel {
   from(s, y, z) { const c = Math.cos(this.tilt), n = Math.sin(this.tilt); return { x: s * c - y * n, y: s * n + y * c, z: z ?? this.top(s, y) }; }
   top(s, y) { return Math.abs(y) < this.R ? this.zc + Math.sqrt(this.R ** 2 - y * y) : 0; }
   surf(x, y) { const p = this.to({ x, y }); return this.top(p.s, p.y); }
+  // How high something r thick has to be at x, y to touch nothing: the vessel itself, and the clamp that holds it.
+  clear(x, y, r = 0) { const { y: d } = this.to({ x, y }), q = this.R + r; return Math.abs(d) < q ? this.zc + Math.sqrt(q * q - d * d) : 0; }
+  rig(x, y, r = 0) {
+    if (!this.jaws.length) return 0; const { s, y: d } = this.to({ x, y }), R = this.R, bar = Math.abs(d - R * 3.3) < R * .2 + r && Math.abs(s) < this.clampAt;
+    return Math.abs(Math.abs(s) - this.clampAt) < R * .39 + r && d > -R * 1.7 - r && d < R * 3.5 + r ? this.zc + R * 1.28 + r : bar ? this.zc + R * .2 + r : 0;
+  }
   siteY(site) { return Math.sin(site + this.roll) * this.R; }
   gapAt() { return this.gap; }
   angleAt(y) { return angDiff(Math.asin(clamp(y / this.R, -1, 1)) - this.roll, 0); } // position round the wall, 0..360, independent of clamp rotation
   close(theta) { let w = 0; for (const t of this.stitches) w += t.k * Math.exp(-((angDiff(theta, t.theta) / .5) ** 2)); return Math.min(1, w); }
-  // state(s), when set, says what forceps and blood do to the wall at one place along it: { pinch, empty }, both 0 to 1.
+  // state(s), when set, says what forceps and blood do to the wall at one place along it. pinch: how near the tips are, slim: how narrow they
+  // hold it, empty: how much blood is gone.
   shape() {
     const { R, gap, prof } = this, d = this.dent, warm = [1, 1, 1], red = [.86, .3, .27]; if (this.faces) { const w = Math.min(...[0, 1.57, 3.14, 4.71].map(a => this.close(a))); for (const f of this.faces) f.g.position.x = f.side * (gap / 2 * (1 - .8 * w) + R * .07); }
     const W = NU + 1, wall = SIN.map((_, j) => this.close(j / NU * 6.28319)), swell = 1 + (this.swell || 0) * .06;
     for (const { side, g } of this.tubes) {
       if (this.only && side !== this.only) continue; const P = g.attributes.position.array, C = g.attributes.color.array, wob = SIN.map((_, j) => .02 * Math.sin(j / NU * 18.85 + side)), neck = this.neck[side > 0 ? 1 : 0]; let o = 0;
       for (const [e, r0] of prof) {
-        const st = this.state?.(side * (gap / 2 + e)), near = Math.exp(-((e / (R * .9)) ** 2)), k0 = r0 * swell * (1 + .24 * neck * Math.exp(-((Math.max(0, e) / (R * 1.3)) ** 2))), ky = st ? 1 + .3 * st.pinch + .12 * st.empty : 1, kz = st ? 1 - Math.min(.86, .84 * st.pinch + .42 * st.empty) : 1, f0 = st ? 1 - Math.max(st.empty, st.pinch) : 0;
+        const st = this.state?.(side * (gap / 2 + e)), near = Math.exp(-((e / (R * .9)) ** 2)), k0 = r0 * swell * (1 + .24 * neck * Math.exp(-((Math.max(0, e) / (R * 1.3)) ** 2))), ky = st ? lerp(1 - .14 * st.empty, st.slim, st.pinch) : 1, kz = st ? lerp(1 - .5 * st.empty, 1.04, st.pinch) : 1, f0 = st ? 1 - Math.max(st.empty, st.pinch) : 0;
         for (let j = 0; j < W; j++, o += 3) {
           const w = wall[j]; let r = k0 * (1 + near * (wob[j] - .035 * w)); const s = side * (gap / 2 * (1 - w * near * .96) + e);
           if (d && d.side === side) { const q = Math.hypot(s - d.s, angDiff(j / NU * 6.28319, d.th) * R) / (R * .3); r -= d.k * R * .13 * Math.exp(-q * q); }
@@ -92,7 +99,6 @@ export class Vessel {
     if (this.dirty) { this.shape(); this.dirty = false; }
     for (const l of this.leaks) l(dt);
   }
-  openClamps() { this.lift = true; }
   flow(dt, t) { // blood runs from left to right once the clamps are off
     this.front = -this.clampAt * 1.6 + t * this.clampAt * 2.2; this.swell = clamp(t - .3, 0, 1) * (1 + .35 * Math.sin(t * 7)); this.dirty = true;
     for (const j of this.jaws) { j.position.z = damp(j.position.z, this.R * 2.6, 3, dt); j.position.y = damp(j.position.y, this.R * 3.4, 3, dt); }

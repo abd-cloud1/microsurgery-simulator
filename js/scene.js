@@ -70,6 +70,10 @@ export class Stage {
     const o = this.cam.position, k = (h - o.z) / (this.v.z - o.z);
     return { x: o.x + (this.v.x - o.x) * k, y: o.y + (this.v.y - o.y) * k };
   }
+  // The hand steers a point in the picture, on the plane in focus. along() is that point at height z on the same line of sight,
+  // and flat() is the way back, so a tip that climbs over something stays where the eye expects it.
+  along(p, z) { const c = this.cam.position, k = (z - c.z) / (this.focus - c.z); return { x: c.x + (p.x - c.x) * k, y: c.y + (p.y - c.y) * k, z }; }
+  flat(p) { const c = this.cam.position, k = (this.focus - c.z) / ((p.z || 0) - c.z); return { x: c.x + (p.x - c.x) * k, y: c.y + (p.y - c.y) * k }; }
   project(p) { this.v.set(p.x, p.y, p.z || 0).project(this.cam); return { x: (this.v.x + 1) / 2 * this.w, y: (1 - this.v.y) / 2 * this.w }; }
   begin(dt) {
     this.resize();
@@ -142,26 +146,27 @@ export function loft(secs, n = 16, e = .7) {
 // Jeweller's forceps (left) or needle holder (right). Tip at the origin, body along +x.
 class Instrument {
   constructor(side) {
-    this.side = side; this.obj = new T.Group(); this.tilt = new T.Group(); this.spin = new T.Group(); this.tilt.add(this.spin); this.obj.add(this.tilt); this.setKind(side === 'R' ? 'holder' : 'forceps');
+    this.side = side; this.obj = new T.Group(); this.tilt = new T.Group(); this.obj.add(this.tilt); this.setKind(side === 'R' ? 'holder' : 'forceps');
   }
   setKind(kind) { // holder, forceps or scissors
-    if (this.kind === kind) return; this.kind = kind; this.spin.clear(); this.blades = null;
+    if (this.kind === kind) return; this.kind = kind; this.tilt.clear(); this.blades = null;
     const gold = () => new T.MeshStandardMaterial({ color: LOOK.holder, metalness: 1, roughness: .3 }), steel = () => new T.MeshStandardMaterial({ color: LOOK.forceps, metalness: 1, roughness: .28 });
-    const part = (raw, s, mat, at, e) => { const m = new T.Mesh(loft(raw.map(([x, w, h, z, y = 0]) => ({ x, y: s * (w * .98 + y), z, w, h })), 16, e), mat); m.castShadow = m.receiveShadow = true; const piv = new T.Group(); piv.position.x = at; m.position.x = -at; piv.add(m); this.spin.add(piv); return piv; };
+    const part = (raw, s, mat, at, e) => { const m = new T.Mesh(loft(raw.map(([x, w, h, z, y = 0]) => ({ x, y: s * (w * .98 + y), z, w, h })), 16, e), mat); m.castShadow = m.receiveShadow = true; const piv = new T.Group(); piv.position.x = at; m.position.x = -at; piv.add(m); this.tilt.add(piv); return piv; };
     const mat = kind === 'forceps' ? steel() : gold();
     if (kind === 'scissors') { // short pointed blades on a joint, sprung handles behind it
       const b = steel(); this.blades = [1, -1].map(s => part([[0, .012, .012, s * .012], [.3, .05, .02, s * .018], [1, .085, .026, s * .024], [2.3, .13, .04, s * .03], [2.9, .12, .06, 0]], s, b, 2.4, .8));
-      const j = new T.Mesh(new T.CylinderGeometry(.13, .13, .2, 20), mat); j.rotation.x = Math.PI / 2; j.position.set(2.5, 0, .03); j.castShadow = true; this.spin.add(j);
+      const j = new T.Mesh(new T.CylinderGeometry(.13, .13, .2, 20), mat); j.rotation.x = Math.PI / 2; j.position.set(2.5, 0, .03); j.castShadow = true; this.tilt.add(j);
     }
     this.prongs = [1, -1].map(s => part(kind === 'holder'
       ? [[0, .035, .05, .02], [.05, .062, .085, .01], [.5, .085, .11, -.03], [1.6, .14, .17, -.05], [4, .3, .33, .05], [9, .62, .6, .3], [20, 1.25, 1.1, .5], [45, 1.7, 1.5, .5], [90, 1.9, 1.7, .5]]
       : kind === 'forceps' ? [[0, .018, .028, 0], [.06, .034, .046, 0], [.6, .05, .075, 0], [2, .1, .14, 0], [5, .24, .28, 0], [11, .55, .5, 0], [24, 1.05, .8, 0], [50, 1.5, 1, 0], [90, 1.6, 1.1, 0]]
         : [[2.2, .08, .1, 0], [3, .11, .15, 0], [5.4, .2, .25, 0, .06], [11, .45, .45, 0, .3], [24, .9, .75, 0, .5], [50, 1.4, 1, 0, .3], [90, 1.6, 1.1, 0]], s, mat, 45));
   }
-  // gap: distance between the tips in mm (before scale). turn: roll about the instrument's own length
-  pose(x, y, z, yaw, gap, scale, turn = 0) {
-    this.obj.position.set(x, y, z); this.obj.rotation.z = yaw; this.obj.scale.setScalar(scale); this.spin.rotation.x = turn;
-    this.tilt.rotation.y = -rad(this.kind === 'holder' ? 35 : 39); const g = this.blades ? .04 + gap * .12 : gap;
+  get rest() { return rad(this.kind === 'holder' ? 35 : 39); } // how steeply it is held when nothing is in the way
+  // gap: distance between the tips in mm (before scale). tilt: how steeply it is held
+  pose(x, y, z, yaw, gap, scale, tilt = this.rest) {
+    this.obj.position.set(x, y, z); this.obj.rotation.z = yaw; this.obj.scale.setScalar(scale);
+    this.tilt.rotation.y = -tilt; const g = this.blades ? .04 + gap * .12 : gap;
     if (this.blades) { const a = Math.atan(gap * 1.15 / 2 / 2.4); this.blades[0].rotation.z = -a; this.blades[1].rotation.z = a; }
     this.prongs[0].rotation.z = -g / 2 / 45; this.prongs[1].rotation.z = g / 2 / 45;
   }

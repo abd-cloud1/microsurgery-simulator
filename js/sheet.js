@@ -29,6 +29,7 @@ export class Sheet {
   gapAt(y) { const q = y / this.slit; return q * q >= 1 ? 0 : this.gap * Math.sqrt(1 - q * q) * (1 - .95 * this.close(y)); }
   top(s, y) { if (Math.abs(s) > this.W || Math.abs(y) > this.L) return 0; const g = this.gapAt(y); return this.thick * (Math.abs(s) < g / 2 - .01 * this.gap && g > this.gap * .25 ? .45 : 1); }
   surf(x, y) { const p = this.to({ x, y }); return this.top(p.s, p.y); }
+  clear(x, y, r = 0) { const z = this.surf(x, y); return z && z + r; }
   siteY(site) { return site; }
   angleAt(y) { return y; }
   shape() {

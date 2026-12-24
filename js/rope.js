@@ -1,5 +1,6 @@
 // Suture thread: a verlet chain of points with a changing length, drawn as a thin tube.
-import { T } from './scene.js';
+import { T, damp } from './scene.js';
+import { LOOK } from './theme.js';
 
 export class Rope {
   constructor(parent, n, len, radius, color = 0x15161c, scale = 1) {
@@ -36,9 +37,10 @@ export class Rope {
       }
       for (let it = 0; it < 14; it++) {
         if (this.pin[0]) set(P[0], this.pin[0]); if (this.pin[1]) set(P[n - 1], this.pin[1]);
-        for (let i = 0; i < n - 1; i++) link(P[i], P[i + 1], L, i === 0 && this.pin[0] ? 0 : 1, i === n - 2 && this.pin[1] ? 0 : 1, false);
-        for (let i = 0; i < n - 2; i++) link(P[i], P[i + 2], L * 1.9, 1, 1, true); // keeps nylon springy
-        for (let i = 0; i < n - 5; i++) link(P[i], P[i + 5], L * 4, 1, 1, true);
+        for (let i = 0; i < n - 1; i++) link(P[i], P[i + 1], L, i === 0 && this.pin[0] ? 0 : 1, i === n - 2 && this.pin[1] ? 0 : 1);
+        for (let i = 0; i < n - 2; i++) link(P[i], P[i + 2], L * 1.9, 1, 1, .25); // keeps nylon springy
+        for (let i = 0; i < n - 5; i++) link(P[i], P[i + 5], L * 4, 1, 1, .25);
+        for (let i = 0; i < n - 14; i++) link(P[i], P[i + 14], L * 8, 1, 1, .05); // and lets small loops open again
       }
       if (this.pin[0]) set(P[0], this.pin[0]); if (this.pin[1]) set(P[n - 1], this.pin[1]);
     }
@@ -63,13 +65,14 @@ export class Rope {
     }
     this.pos.needsUpdate = this.nor.needsUpdate = true;
   }
+  glow(to, dt) { const m = this.mesh.material; m.emissive.setHex(LOOK.lit); m.emissiveIntensity = dt ? damp(m.emissiveIntensity, to, 16, dt) : to; } // something that lights up can be taken hold of
   nearest(x, y) { let d = 1e9, i = 0; this.p.forEach((q, j) => { const e = Math.hypot(q.x - x, q.y - y); if (e < d) { d = e; i = j; } }); return { d, i, t: i / (this.n - 1) }; }
   remove() { this.mesh.removeFromParent(); this.geo.dispose(); this.mesh.material.dispose(); }
 }
 function set(q, v) { q.x = v.x; q.y = v.y; q.z = v.z; }
-function link(a, b, L, wa, wb, minOnly) {
+function link(a, b, L, wa, wb, soft) { // soft: only keeps a and b from coming closer than L, with this share of the full force
   const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, d = Math.hypot(x, y, z) || 1e-6;
-  if (minOnly && d >= L) return; const w = wa + wb; if (!w) return;
-  const k = (d - L) / d / w * (minOnly ? .25 : 1);
+  if (soft && d >= L) return; const w = wa + wb; if (!w) return;
+  const k = (d - L) / d / w * (soft || 1);
   a.x += x * k * wa; a.y += y * k * wa; a.z += z * k * wa; b.x -= x * k * wb; b.y -= y * k * wb; b.z -= z * k * wb;
 }

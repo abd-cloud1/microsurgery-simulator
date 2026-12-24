@@ -1,21 +1,44 @@
 // Plays every exercise with a scripted operator, right- and left-handed,
 // through real mouse and key events and through simulated webcam hands, and fails if one cannot be finished or does not show and save its result.
+// Then checks a dropped needle, the button that draws the needle out, that instruments stay out of the tissue, and the two menus.
 // Needs Playwright (npm i --no-save playwright) and the site running (npm start). Run: node tests/play.mjs
 import { chromium } from 'playwright'; import fs from 'node:fs';
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage(); let bad = 0;
+const say = (good, ...t) => { if (!good) bad++; console.log(good ? 'ok  ' : 'FAIL', ...t); };
 p.on('pageerror', e => { bad++; console.log(e.message); });
 await p.goto(process.env.URL || 'http://localhost:8123/'); await p.waitForFunction(() => window.tenoh); for (const f of ['operators.js', 'webcam.js', 'mouse.js']) await p.evaluate(fs.readFileSync(new URL(f, import.meta.url), 'utf8'));
-const ids = process.argv[2]?.split(',') || await p.evaluate(() => [...document.querySelectorAll('#tabs button')].map(b => b.dataset.id)); // or name some: node tests/play.mjs stitch,knot
+const ids = process.argv[2]?.split(',') || await p.evaluate(() => [...document.querySelectorAll('[data-id]')].map(b => b.dataset.id)), needles = ids.filter(i => !['steady', 'beads', 'knot', 'prep', 'flow'].includes(i)); // or name some: node tests/play.mjs stitch,knot
 for (const how of ['mouse', 'webcam']) for (const lefty of [false, true]) for (const id of ids) {
-  const r = await p.evaluate(([id, o]) => runBot(id, o), [id, how === 'mouse' ? { lefty, mouse: true } : { lefty, webcam: .003 }]); r.done &&= await p.evaluate(id => !document.getElementById('result').hidden && JSON.parse(localStorage.getItem('tenoh.log')).at(-1).id === id, id); if (!r.done) bad++; console.log(r.done ? 'ok  ' : 'FAIL', id, lefty ? 'left' : 'right', how, `${r.t}s`, r.lapses.join(' '), r.fail || '');
+  const r = await p.evaluate(([id, o]) => runBot(id, o), [id, how === 'mouse' ? { lefty, mouse: true } : { lefty, webcam: .003 }]); r.done &&= await p.evaluate(id => !document.getElementById('result').hidden && JSON.parse(localStorage.getItem('tenoh.log')).at(-1).id === id, id); say(r.done, id, lefty ? 'left' : 'right', how, `${r.t}s`, r.lapses.join(' '), r.fail || '');
+}
+// Drawing the needle out can be left to the button, or to a pinch on it.
+for (const [ask, o] of [['press', { ask: true }], ['pinch', { ask: 'pinch', webcam: .003 }]]) for (const id of needles) {
+  const r = await p.evaluate(([id, o]) => { const r = runBot(id, { lefty: false, ...o }); return { ...r, told: /Drawn out for you/.test(document.getElementById('result').textContent), help: tenoh.sim.ex.helped }; }, [id, o]); say(r.done && r.help > 0 && r.told, 'drawn out by', ask, id, `${r.help} times`, r.lapses.join(' '), r.fail || '');
 }
 // A needle that is let go must lie flat, inside the view, and be easy to take again.
-for (const id of ids.filter(i => !['steady', 'beads', 'knot', 'prep', 'flow'].includes(i))) for (const far of [0, .55]) {
+for (const id of needles) for (const far of [0, .55]) {
   const r = await p.evaluate(([id, far]) => {
-    document.getElementById('lefty').checked = false; document.getElementById('lefty').onchange(); window.__manual = true; tenoh.go(id); const s = tenoh.sim, nd = s.ex.needle, at = nd.at(.57), c = { L: { live: true, x: -.4 * s.H, y: .3 * s.H, roll: 0, closed: false, grip: 1 }, R: { live: true, x: at.x, y: at.y, roll: 0, closed: false, grip: 1 } };
+    document.getElementById('lefty').checked = false; document.getElementById('lefty').onchange(); window.__manual = true; tenoh.go(id); const s = tenoh.sim, f = tenoh.stage, nd = s.ex.needle, at = f.flat(nd.at(.57)), c = { L: { live: true, x: -.4 * s.H, y: .3 * s.H, roll: 0, closed: false, grip: 1 }, R: { live: true, x: at.x, y: at.y, roll: 0, closed: false, grip: 1 } };
     window.__bot = () => ({ L: { ...c.L }, R: { ...c.R } }); let t = 0; const run = n => { for (let i = 0; i < n; i++) tenoh.step(.016, t += 16); };
-    s.ex.lined = true; run(20); c.R.closed = true; run(20); c.R.x = far * s.H; c.R.y = 0; run(40); c.R.closed = false; run(60); const m = nd.seen(.5), flat = Math.abs(nd.seen(0).z - nd.seen(1).z) < .05 * s.H, seen = Math.hypot(m.x, m.y) < s.H * .45;
-    const g = nd.at(.57); c.R.x = g.x; c.R.y = g.y; run(20); c.R.closed = true; run(20); return { flat, seen, again: nd.by?.k === 'R' };
-  }, [id, far]); const good = r.flat && r.seen && r.again; if (!good) bad++; console.log(good ? 'ok  ' : 'FAIL', 'dropped needle', id, far ? 'at the edge' : 'in the middle', good ? '' : JSON.stringify(r));
+    s.ex.lined = true; run(20); c.R.closed = true; run(20); const first = nd.by?.k === 'R'; c.R.x = far * s.H; c.R.y = 0; run(40); c.R.closed = false; run(60); const m = f.flat(nd.seen(.5)), flat = Math.abs(nd.seen(0).z - nd.seen(1).z) < .05 * s.H, seen = Math.hypot(m.x, m.y) < s.H * .45;
+    const g = f.flat(nd.at(.57)); c.R.x = g.x; c.R.y = g.y; run(20); c.R.closed = true; run(20); return { first, flat, seen, again: nd.by?.k === 'R' };
+  }, [id, far]); const good = r.first && r.flat && r.seen && r.again; say(good, 'dropped needle', id, far ? 'at the edge' : 'in the middle', good ? '' : JSON.stringify(r));
+}
+// Both instruments sweep over the whole view. The tip has to stay where the hand is, and never sink into what lies under it.
+for (const id of ids) {
+  const r = await p.evaluate(id => {
+    window.__manual = true; tenoh.go(id); const { stage, sim } = tenoh, H = sim.H, home = k => ({ live: true, x: (k === 'L' ? -.46 : .46) * H, y: -.4 * H, roll: 0, closed: false, grip: 1 }), c = { L: home('L'), R: home('R') }; let off = 0, deep = 0, t = 0; window.__bot = () => ({ L: { ...c.L }, R: { ...c.R } });
+    for (const k of 'LR') {
+      for (const x of [-.32, -.2, -.1, -.03, .03, .1, .2, .32]) for (let y = -.36; y < .37; y += .015) {
+        c[k].x = x * H; c[k].y = y * H; for (let n = 0; n < 7; n++) tenoh.step(.016, t += 16); const i = sim.i[k], f = stage.flat(i), a = i.yaw + i.aim, w = sim.ex.astride ? i.gap * sim.k / 2 : 0; if (!sim.ex.astride) off = Math.max(off, Math.hypot(f.x - c[k].x, f.y - c[k].y) / H); // open forceps settle astride the vessel, so there each jaw counts
+        for (const s of [-w, w]) deep = Math.max(deep, ((sim.ex.solid?.(i.x - Math.sin(a) * s, i.y + Math.cos(a) * s) ?? 0) - i.z) / H);
+      } c[k] = home(k);
+    } window.__bot = null; return { off, deep };
+  }, id); say(r.off < .005 && r.deep < .005, 'stays out of the tissue', id, `${(r.off * 100).toFixed(1)}% off the hand, ${(r.deep * 100).toFixed(1)}% deep`);
+}
+// The list of exercises, the suturing pad behind its own button, and the way back.
+for (const w of [1440, 1000, 390]) {
+  await p.setViewportSize({ width: w, height: 860 }); await p.evaluate(() => { window.__manual = false; tenoh.go('steady'); }); const at = () => p.evaluate(() => tenoh.sim.ex.constructor.id), pick = async id => { if (w < 1201) await p.click('#browse'); await p.click(`#tabs [data-id=${id}]`); return await at() === id && (w > 1200 || await p.locator('#tabs').isHidden()); };
+  const good = [await pick('flow'), await p.locator('#patterns').isHidden(), (await p.click('#pad'), await at() === 'pad-simple'), (await p.click('#patterns [data-id=pad-running]'), await at() === 'pad-running'), (await p.click('#pad'), await at() === 'flow'), await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)]; say(good.every(Boolean), 'menus', `${w} wide`, good.every(Boolean) ? '' : good.join());
 }
 await b.close(); process.exit(bad ? 1 : 0);

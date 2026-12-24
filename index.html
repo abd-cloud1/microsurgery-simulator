@@ -3,26 +3,28 @@
 <title>Ten-Oh microsurgery trainer</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="author" content="Abdullah Itayem">
-<meta name="description" content="Practise microsurgery in your browser. Steer forceps and a needle holder with your hands on a webcam, or with a mouse, through fifteen exercises, from a steady tip to end-to-end and end-to-side anastomosis, nerve repair and a skin suturing pad.">
-<meta property="og:type" content="website"><meta property="og:title" content="Ten-Oh, a microsurgical skills trainer"><meta property="og:description" content="Fifteen exercises in microsurgery and suturing in the browser, steered with your hands on a webcam. By Abdullah Itayem.">
+<meta name="description" content="Practise microsurgery in your browser. Steer forceps and a needle holder with your hands on a webcam, or with a mouse, through eleven exercises, from a steady tip to end-to-end and end-to-side anastomosis and nerve repair.">
+<meta property="og:type" content="website"><meta property="og:title" content="Ten-Oh, a microsurgical skills trainer"><meta property="og:description" content="Eleven microsurgery exercises in the browser, steered with your hands on a webcam. By Abdullah Itayem.">
 <meta property="og:image" content="preview.jpg"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0c0a08"><link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css"></head>
 <body>
-<header><h1>Ten-Oh</h1><p>Microsurgical skills trainer by <b>Abdullah Itayem</b></p></header>
+<header><h1>Ten-Oh</h1><p>Microsurgical skills trainer by <b>Abdullah Itayem</b></p><button id="pad" type="button" aria-pressed="false"><img src="views/pad-simple.jpg" alt="" width="240" height="240"><span id="padText">Suturing pad</span></button></header>
 <main>
-  <nav id="tabs" aria-label="Exercises"></nav>
+  <button id="browse" type="button" aria-expanded="false" aria-controls="tabs"><span id="here"></span><span class="all">All exercises</span></button>
+  <nav id="tabs" aria-label="Exercises"><div class="top"><h2>Choose an exercise</h2><button id="close" type="button">Close</button></div><div id="sets"></div><p class="key">A ring fills as your runs get cleaner, and closes on a run without lapses or help.</p></nav>
   <section class="scope" aria-label="Microscope view">
     <div class="eye"><div class="field" id="field" tabindex="0" role="application" aria-label="Operating field. Move the pointer to steer the instrument, press to close it, space to change hands.">
       <canvas id="gl"></canvas><canvas id="ov"></canvas>
       <div class="msg" id="loading">Setting up the microscope<noscript>. This trainer needs JavaScript to run.</noscript></div>
-    </div><div class="result" id="result" hidden></div></div>
+    </div><button id="assist" class="assist" type="button" hidden><span id="assistText">Draw it out</span><kbd>F</kbd></button><div class="result" id="result" hidden></div></div>
     <p class="coach" id="coach" role="status"></p>
     <p class="legend" id="legend"><span><kbd>Move</kbd> steer</span><span><kbd id="kHold">Hold click</kbd> <i id="kDo">close the jaws</i></span><span><kbd>Wheel</kbd> <kbd>Q</kbd> <kbd>E</kbd> turn</span><span><kbd>Space</kbd> change hands</span></p>
     <div class="touch" id="touch"><button id="tSwap" type="button">Other hand</button><button id="tLeft" type="button" aria-label="Turn left">Turn left</button><button id="tRight" type="button" aria-label="Turn right">Turn right</button><button id="tGrip" type="button" class="main">Close jaws</button></div>
   </section>
   <aside>
     <section>
+      <div class="patterns" id="patterns" role="group" aria-label="Stitches on the suturing pad" hidden></div>
       <h2 id="title"></h2><p id="goal"></p><ol id="steps"></ol>
       <div class="bar"><i id="prog"></i></div>
       <dl class="live"><div><dt>Time</dt><dd id="vTime">0:00</dd></div><div><dt>Lapses</dt><dd id="vLapse">0</dd></div><div><dt>Tip travel</dt><dd id="vPath">0 mm</dd></div></dl>
@@ -58,6 +60,7 @@
   <article><h2>What is measured</h2>
     <p>A lapse is a technical error, counted when it happens. For the stitches, the list follows the <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11408545/">Anastomosis Lapse Index</a>, which grades a finished join by its errors.</p>
     <p>This trainer detects oblique stitches (more than 38° off square, <a href="https://arxiv.org/html/2508.18836v1">a threshold drawn from expert ratings</a>), bites that are too wide or unequal, uneven spacing, wall tears and knots tied too tight. It cannot see a caught back wall, a partial-thickness stitch or thread left in the lumen.</p>
+    <p>Once the point of a needle is well out, a small button offers to draw the needle out for you. The result says how often you used it, and each use weighs as much as a lapse when your best run is picked.</p>
     <p>The aim for each bite is <a href="https://plasticsurgery.stanford.edu/education/microsurgery/suturing.html">three times the needle's thickness</a>. Eight stitches on the 1 mm vessel means one every 45°. Round the clock is adapted from <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6146574">a published nine-needle test</a>.</p>
     <p>Limits without a link are working values. They still have to be checked by experienced surgeons.</p></article>
   <article><h2>Where the exercises come from</h2>
@@ -72,7 +75,7 @@
     <p>This is an early practice tool. It has not been validated against real microsurgery, and a good score here does not show clinical competence. It gives no sense of touch. The view steadies small shakes, but the wobble in Steady tip is measured before that. A webcam also adds its own jitter, so compare your wobble only with your own earlier runs on the same set-up.</p>
     <p>It is meant to sit beside bench training on silicone, chicken vessels and supervised practice.</p></article>
 </div></section>
-<footer class="foot"><div><p>© Abdullah Itayem</p><p>Cite as: Itayem A. Ten-Oh: a browser-based microsurgical skills trainer. Version 0.4.0.</p></div></footer>
+<footer class="foot"><div><p>© Abdullah Itayem</p><p>Cite as: Itayem A. Ten-Oh: a browser-based microsurgical skills trainer. Version 0.5.0.</p></div></footer>
 <script>
 setTimeout(function () { var l = document.getElementById('loading'); if (l && !window.tenoh && !l.dataset.why) l.textContent = location.protocol === 'file:' ? 'This page has to be opened from its web address, not as a file.' : 'This is taking longer than it should. Check your connection and reload. If that does not help, use a current version of Chrome, Edge, Firefox or Safari.'; }, location.protocol === 'file:' ? 500 : 15000);
 </script>

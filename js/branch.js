@@ -32,6 +32,7 @@ export class Branch {
   over(q) { let z = 0; for (const c of this.mid) { const d = Math.hypot(q.x - c.x, q.y); if (d < this.r) z = Math.max(z, c.z + Math.sqrt(this.r ** 2 - d * d) * .75); } return z; }
   top(s, y) { return this.height(this.local(this.from(s, y, 0))); }
   surf(x, y) { return this.height(this.local({ x, y })); }
+  clear(x, y, r = 0) { const z = this.surf(x, y); return z && z + r; }
   rise(cur, z) { const s = -cur.side * (cur.gap / 2 + cur.out), y = cur.y + Math.tan(cur.a) * (s - cur.side * (cur.in + cur.gap / 2)); return this.top(s, y) - z; }
   siteY() { return 0; }
   angleAt(y) { const f = this.sites[this.i].f, v = Math.hypot(A * Math.sin(f), B * Math.cos(f)); return f - this.side * y / v; }

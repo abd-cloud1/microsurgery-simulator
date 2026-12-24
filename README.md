@@ -4,7 +4,7 @@ By **Abdullah Itayem**
 
 ![A 1 mm vessel in the microscope view](preview.jpg)
 
-A microsurgery simulator that runs in the browser. You steer jeweller's forceps, a needle holder and scissors through a microscope view, with both hands on a webcam, or with a mouse or finger. The name comes from 10-0 suture.
+A microsurgery simulator that runs in the browser. You steer jeweller's forceps, a needle holder and scissors through a microscope view, with both hands on a webcam, or with a mouse or finger. What lights up can be taken hold of. The name comes from 10-0 suture.
 
 **Status:** early practice tool. It has not been validated against real microsurgery, and a good score does not show clinical competence.
 
@@ -26,13 +26,21 @@ A microsurgery simulator that runs in the browser. You steer jeweller's forceps,
 | Patency test | ×25 | Emptying a segment beyond the join and reading how it fills |
 | End-to-side join | ×25 | Both ends of the opening, one wall, then the other |
 | Nerve repair | ×25 | Lining up the surface vessels, four stitches in the outer layer only |
-| **Suturing pad** | | |
+
+Each run records time, technical lapses, tip travel and number of movements. History stays in the browser and can be copied as CSV. In the list, the ring round an exercise fills as the runs get cleaner: a third for finishing, two thirds for no more than two lapses, all of it for none. A needle drawn out for you counts as one.
+
+Once the point of a needle is well out, a small button (or F, or a pinch on it) has the needle drawn out. The result says how often it was used, and each use weighs as much as a lapse when the best run is picked.
+
+### Suturing pad
+
+An extra for basic skin suturing, behind the button at the top right.
+
+| Stitch | Field | What it trains |
+| --- | --- | --- |
 | Simple interrupted | ×3.5 | Even bites and spacing on skin |
 | Vertical mattress | ×3.5 | Far on the way out, near on the way back, in one line |
 | Horizontal mattress | ×3.5 | Two passes side by side |
 | Running stitch | ×3.5 | Six passes with one thread, each loop drawn flat |
-
-Each run records time, technical lapses, tip travel and number of movements. History stays in the browser and can be copied as CSV.
 
 ## Run it
 
@@ -42,7 +50,7 @@ The site is static, with no build step. Serve the folder over HTTPS or localhost
 
     npm start        # http://localhost:8123
     npm test         # calibration and hand-mapping checks
-    node tests/play.mjs   # a scripted operator plays all fifteen exercises, with real mouse events and through simulated webcam hands
+    node tests/play.mjs   # a scripted operator plays every exercise, with real mouse events and through simulated webcam hands
 
 The last one needs Playwright (`npm i --no-save playwright`) and the site running.
 
@@ -59,12 +67,13 @@ The last one needs Playwright (`npm i --no-save playwright`) and the site runnin
 | `js/vessel.js` | Vessel or nerve in a clamp, blood flow and leaks |
 | `js/branch.js` | A branch on the side of a vessel |
 | `js/sheet.js` | Flat tissue with a cut: latex or a skin pad |
-| `js/exercises.js` | The first six exercises, and the stitching that all others share |
+| `js/exercises.js` | Control exercises, vessel stitches and the knot, and the stitching that all others share |
 | `js/micro.js` | Preparation, patency test, nerve and end-to-side |
 | `js/skin.js` | Glove and suturing pad |
 | `js/list.js` | The order and grouping of the exercises |
 | `js/theme.js` | Colours of the microscope view |
 | `js/metrics.js` | Motion measures and noise filter |
+| `views/` | The round pictures in the list of exercises |
 
 All sizes are in millimetres. To add an exercise, extend `Exercise` (or `Suturing`, for anything stitched) and add it to `js/list.js`.
 
@@ -86,7 +95,7 @@ Video is processed in the browser and is never uploaded or stored. The site make
 
 ## Citing and reuse
 
-Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.4.0. See `CITATION.cff`.
+Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.5.0. See `CITATION.cff`.
 
 © Abdullah Itayem. All rights reserved.
 
