@@ -27,6 +27,18 @@ A microsurgery simulator that runs in the browser. You steer jeweller's forceps,
 | End-to-side join | ×25 | Both ends of the opening, one wall, then the other |
 | Nerve repair | ×25 | Lining up the surface vessels, four stitches in the outer layer only |
 
+### Levels
+
+Chosen in Settings, and shown beside every exercise that has a knot.
+
+| Level | The knots |
+| --- | --- |
+| Beginner (the default) | Every stitch is tied for you. The instrument tie exercise gives guidance |
+| Intermediate | You tie every knot yourself: marks and hints show how often and which way to go round the needle holder |
+| Advanced | You tie without guidance. A granny knot, a single first throw, an extra turn or too much pull counts as a lapse, and knots that slip leak in the flow tests |
+
+A knot is a double first throw (surgeon's knot) and two single throws, each wound the other way from the one before, so that it lies as a square (reef) knot. The throws are laid flat for you, so crossing the hands is not judged.
+
 Each run records time, technical lapses, tip travel and number of movements. History stays in the browser and can be copied as CSV. In the list, the ring round an exercise fills as the runs get cleaner: a third for finishing, two thirds for no more than two lapses, all of it for none. A needle drawn out for you counts as one.
 
 Once the point of a needle is well out, a small button (or F, or a pinch on it) has the needle drawn out. The result says how often it was used, and each use weighs as much as a lapse when the best run is picked.
@@ -50,7 +62,7 @@ The site is static, with no build step. Serve the folder over HTTPS or localhost
 
     npm start        # http://localhost:8123
     npm test         # calibration and hand-mapping checks
-    node tests/play.mjs   # a scripted operator plays every exercise, with real mouse events and through simulated webcam hands
+    node tests/play.mjs   # a scripted operator plays every exercise at every level, with real mouse events and through simulated webcam hands
 
 The last one needs Playwright (`npm i --no-save playwright`) and the site running.
 
@@ -68,6 +80,7 @@ The last one needs Playwright (`npm i --no-save playwright`) and the site runnin
 | `js/branch.js` | A branch on the side of a vessel |
 | `js/sheet.js` | Flat tissue with a cut: latex or a skin pad |
 | `js/exercises.js` | Control exercises, vessel stitches and the knot, and the stitching that all others share |
+| `js/tie.js` | Tying a stitch by hand: winding, taking the short end, tension, and what the knot is worth |
 | `js/micro.js` | Preparation, patency test, nerve and end-to-side |
 | `js/skin.js` | Glove and suturing pad |
 | `js/list.js` | The order and grouping of the exercises |
@@ -82,6 +95,7 @@ All sizes are in millimetres. To add an exercise, extend `Exercise` (or `Suturin
 - Error list: Anastomosis Lapse Index, as used in [PMC11408545](https://pmc.ncbi.nlm.nih.gov/articles/PMC11408545/). Not detected here: caught back wall, partial-thickness stitch, thread in the lumen, edge overlap.
 - Oblique stitch above 38°: [Hu et al., arXiv 2508.18836](https://arxiv.org/html/2508.18836v1).
 - Bite of three needle thicknesses: [Stanford Microsurgery Essentials](https://plasticsurgery.stanford.edu/education/microsurgery/suturing.html).
+- Three throws, and a surgeon's knot as the first throw: [Stanford Microsurgery Essentials](https://plasticsurgery.stanford.edu/education/microsurgery/suturing.html), which keeps the double throw for stay sutures on vessels. Here it is asked for in every knot, to practise it. Square and granny knots: [University of Bristol](https://www.bristol.ac.uk/media-library/sites/vetscience/documents/clinical-skills/Knots%20and%20Throws.pdf).
 - Round the clock: adapted from [PMC6146574](https://pmc.ncbi.nlm.nih.gov/articles/PMC6146574).
 - Order of training, latex glove first: [PMC8491592](https://pmc.ncbi.nlm.nih.gov/articles/PMC8491592/).
 - Vessel handling and the patency test: [Stanford Microsurgery Essentials](https://plasticsurgery.stanford.edu/education/microsurgery/intraoperative.html).
@@ -95,7 +109,7 @@ Video is processed in the browser and is never uploaded or stored. The site make
 
 ## Citing and reuse
 
-Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.5.1. See `CITATION.cff`.
+Itayem A. *Ten-Oh: a browser-based microsurgical skills trainer.* Version 0.6.0. See `CITATION.cff`.
 
 © Abdullah Itayem. All rights reserved.
 

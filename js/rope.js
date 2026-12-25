@@ -21,9 +21,14 @@ export class Rope {
     if (exact) { this.draw(); return; } let l = 0; for (let i = 1; i < this.n; i++) l += Math.hypot(this.p[i].x - this.p[i - 1].x, this.p[i].y - this.p[i - 1].y, this.p[i].z - this.p[i - 1].z);
     const o = this.p[0], k = this.len / (l || 1); for (const q of this.p) { q.x = q.a = o.x + (q.x - o.x) * k; q.y = q.b = o.y + (q.y - o.y) * k; } this.draw(); } // stretch the curve to the thread's length so it starts without kinks
   step(dt, floor) { // fixed steps, so the thread behaves the same on a 60 Hz and a 144 Hz screen
-    this.acc = Math.min(.05, (this.acc || 0) + dt); while (this.acc >= 1 / 60) { this.acc -= 1 / 60; this.tick(1 / 60, floor); }
+    this.slacken(dt); this.acc = Math.min(.05, (this.acc || 0) + dt); while (this.acc >= 1 / 60) { this.acc -= 1 / 60; this.tick(1 / 60, floor); }
     for (const [k, i] of [[0, 0], [1, this.n - 1]]) if (this.pin[k]) set(this.p[i], this.pin[k]);
     this.draw();
+  }
+  slacken(dt) { // when it gets room between its two ends, a thread swings out in one wide curve instead of crumpling into small waves
+    const [o, e] = this.pin; if (!o || !e) { this.taut = 0; return; } const x = e.x - o.x, y = e.y - o.y, d = Math.hypot(x, y), L = this.len, t = d / L; if (this.taut - t > .1 * dt) this.loose = .35; this.taut = t; if (!(this.loose > 0) || d > L * .93 || d < L * .1) return; this.loose -= dt;
+    const u = y / d, v = -x / d, P = this.p, n = this.n - 1, at = P.map(p => (p.x - o.x) * u + (p.y - o.y) * v), sum = at.reduce((a, b) => a + b, 0) / n, side = Math.abs(sum) > .02 * L ? Math.sign(sum) : v < 0 ? 1 : -1, A = .48 * Math.sqrt(L * L - d * d) * side, k = 1 - Math.exp(-14 * dt);
+    P.forEach((p, i) => { const s = (A * Math.sin(i / n * Math.PI) - at[i]) * k; p.x += u * s; p.a += u * s; p.y += v * s; p.b += v * s; });
   }
   tick(dt, floor) {
     const P = this.p, n = this.n, L = this.len / (n - 1), sub = 2, h = Math.min(dt, .033) / sub;
@@ -33,7 +38,7 @@ export class Rope {
         const vx = (q.x - q.a) * k, vy = (q.y - q.b) * k, vz = (q.z - q.c) * .9;
         q.a = q.x; q.b = q.y; q.c = q.z;
         q.x += vx; q.y += vy; q.z += vz - 26 * h * h * this.len ** .5 * this.k ** .5;
-        if (q.z < f) q.z = f;
+        if (q.z < f) this.out(q, f, floor);
       }
       for (let it = 0; it < 14; it++) {
         if (this.pin[0]) set(P[0], this.pin[0]); if (this.pin[1]) set(P[n - 1], this.pin[1]);
@@ -44,6 +49,10 @@ export class Rope {
       }
       if (this.pin[0]) set(P[0], this.pin[0]); if (this.pin[1]) set(P[n - 1], this.pin[1]);
     }
+  }
+  out(q, f, floor) { // the shortest way out of the tissue: up from flat ground, sideways from a steep wall. It loses its speed into the tissue, so nothing bounces, and clings to it, so that it lies still on a slope
+    const h = this.r * 2, u = (floor(q.x - h, q.y) - floor(q.x + h, q.y)) / (2 * h), v = (floor(q.x, q.y - h) - floor(q.x, q.y + h)) / (2 * h), m = Math.hypot(u, v, 1), x = u / m, y = v / m, z = 1 / m, up = f - floor(q.x, q.y);
+    let a = q.x - q.a, b = q.y - q.b, c = q.z - q.c; const s = Math.min(0, a * x + b * y + c * z); a -= s * x; b -= s * y; c -= s * z; const g = Math.max(0, 1 + 1.4 * s / (Math.hypot(a, b, c) || 1)); a *= g; b *= g; c *= g; q.x = q.a + a; q.y = q.b + b; q.z = q.c + c; const d = Math.max(0, floor(q.x, q.y) + up - q.z) * z; q.x += d * x; q.y += d * y; q.z += d * z; q.a = q.x - a; q.b = q.y - b; q.c = q.z - c;
   }
   draw() {
     const S = this.p, P = this.q, n = this.m, last = this.n - 1, k = this.sides;

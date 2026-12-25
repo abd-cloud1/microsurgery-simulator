@@ -1,7 +1,7 @@
 // The end of one vessel joined to an opening in the side of another. The whole assembly turns so that the place
 // to be stitched lies in the middle of the view, with the edge across the natural direction of the needle.
 import { T, rad, clamp, lerp, damp, angDiff } from './scene.js';
-import { wallTexture, bleed } from './vessel.js';
+import { wallTexture, bleed, drawn } from './vessel.js';
 
 const NU = 72, NT = 34, A = .68, B = 1.32; // half width and half length of the opening
 const smooth = t => t * t * (3 - 2 * t), TAU = Math.PI * 2;
@@ -87,13 +87,13 @@ export class Branch {
     const pt = (s, y, h) => { const p = this.local(this.from(s, y, 0)); return new T.Vector3(p.x, p.y, this.height(p) + h); }, m = pt(0, ym, t * 1.8), g = new T.Group(); m.z = Math.max(m.z, this.lie(c.x) + t * 1.8);
     g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3([pt(a, st.y, -t), pt(a * .75, lerp(st.y, st.yo, .1), t * 1.5), m, pt(b * .75, lerp(st.y, st.yo, .9), t * 1.5), pt(b, st.yo, -t)]), 24, t, 8), black));
     const kn = new T.Mesh(new T.SphereGeometry(t * 2.6, 14, 10), black); kn.position.copy(m); kn.position.z += t; kn.scale.set(1.2, 1.2, .8); g.add(kn);
-    for (const q of [1, -1]) { const u = pt(q * .1, ym + .16, t * 5), w = pt(q * .16, ym + .3, t * 5); g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3([kn.position.clone(), u, w]), 10, t * .9, 6), black)); }
-    g.traverse(q => { q.castShadow = true; }); this.obj.add(g); this.k.at(-1).k = 0; this.dirty = true;
+    const ends = new T.Group(); g.add(ends); for (const q of [1, -1]) { const u = pt(q * .1, ym + .16, t * 5), w = pt(q * .16, ym + .3, t * 5); ends.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3([kn.position.clone(), u, w]), 10, t * .9, 6), black)); }
+    g.traverse(q => { q.castShadow = true; }); this.obj.add(g); this.k.at(-1).k = 0; this.dirty = true; return { obj: g, knot: kn, ends, st: this.k.at(-1) };
   }
   update(dt) {
     this.ang = damp(this.ang, this.angTo, 4, dt); this.at.x = damp(this.at.x, this.atTo.x, 4, dt); this.at.y = damp(this.at.y, this.atTo.y, 4, dt); const l = this.lean; this.lean += clamp(this.leanTo - l, -dt * 1.5, dt * 1.5); if (l !== this.lean) this.dirty = true;
     this.turning = Math.abs(this.angTo - this.ang) > .02 || Math.hypot(this.at.x - this.atTo.x, this.at.y - this.atTo.y) > .02 || this.lean !== this.leanTo; this.place();
-    for (const s of this.k) if (s.k < 1) { s.k = Math.min(1, s.k + dt * 1.6); this.dirty = true; } if (this.dirty) { this.dirty = false; this.shape(); } for (const f of this.leaks) f(dt);
+    if (drawn(this.k, dt)) this.dirty = true; if (this.dirty) { this.dirty = false; this.shape(); } for (const f of this.leaks) f(dt);
   }
   flow(dt, t) { this.front = -5 + t * 5; this.dirty = this.front < 16; for (const j of this.jaws) { j.position.z = damp(j.position.z, 3.4, 3, dt); j.position.x = damp(j.position.x, 4.6, 3, dt); } }
   leak(f) { const e = this.edge(f), out = () => { const c = Math.cos(this.ang), n = Math.sin(this.ang); return { x: e.nx * c - e.ny * n, y: e.nx * n + e.ny * c, z: .5 }; }, far = this.world({ x: e.x + e.nx * 1.5, y: e.y + e.ny * .7, z: .012 }); if (Math.abs(e.nx) < .5) Object.assign(far, this.world({ x: 1.35, y: e.y, z: .012 })); this.leaks.push(bleed(this.sim, .8, far, () => this.world({ x: e.x, y: e.y, z: this.lie(e.x) + .03 }), out)); }

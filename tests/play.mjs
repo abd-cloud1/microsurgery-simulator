@@ -1,6 +1,7 @@
 // Plays every exercise with a scripted operator, right- and left-handed,
 // through real mouse and key events and through simulated webcam hands, and fails if one cannot be finished or does not show and save its result.
-// Then checks a dropped needle, the button that draws the needle out, that instruments stay out of the tissue and glide over it calmly, and the two menus.
+// Then ties every knot by hand at the two harder levels, and some wrong on purpose. Then checks a dropped needle, the button that draws the needle out,
+// that instruments stay out of the tissue and glide over it calmly, the choice of level, and the two menus.
 // Needs Playwright (npm i --no-save playwright) and the site running (npm start). Run: node tests/play.mjs
 import { chromium } from 'playwright'; import fs from 'node:fs';
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage(); let bad = 0;
@@ -10,6 +11,15 @@ await p.goto(process.env.URL || 'http://localhost:8123/'); await p.waitForFuncti
 const ids = process.argv[2]?.split(',') || await p.evaluate(() => [...document.querySelectorAll('[data-id]')].map(b => b.dataset.id)), needles = ids.filter(i => !['steady', 'beads', 'knot', 'prep', 'flow'].includes(i)); // or name some: node tests/play.mjs stitch,knot
 for (const how of ['mouse', 'webcam']) for (const lefty of [false, true]) for (const id of ids) {
   const r = await p.evaluate(([id, o]) => runBot(id, o), [id, how === 'mouse' ? { lefty, mouse: true } : { lefty, webcam: .003 }]); r.done &&= await p.evaluate(id => !document.getElementById('result').hidden && JSON.parse(localStorage.getItem('tenoh.log')).at(-1).id === id, id); say(r.done, id, lefty ? 'left' : 'right', how, `${r.t}s`, r.lapses.join(' '), r.fail || '');
+}
+// At the two harder levels every knot is tied by hand, and has to come out square.
+const tied = await p.evaluate(async ids => (await import('./js/list.js')).EXERCISES.filter(e => e.tied && ids.includes(e.id)).map(e => e.id), ids), tie = (id, o) => p.evaluate(([id, o]) => { const r = runBot(id, o), e = tenoh.sim.ex; return { ...r, names: (e.knots || [e.knot.result]).map(k => k.name), kept: JSON.parse(localStorage.getItem('tenoh.log')).at(-1) }; }, [id, o]);
+for (const level of [1, 2]) for (const how of ['mouse', 'webcam']) for (const id of tied) {
+  const lefty = (level === 1) === (how === 'webcam'), r = await tie(id, { level, lefty, ...(how === 'mouse' ? { mouse: true } : { webcam: .003 }) }); say(r.done && r.names.length && r.names.every(n => n === 'Square') && r.kept.id === id && r.kept.level === level, 'tied by hand', id, `level ${level}`, lefty ? 'left' : 'right', how, `${r.t}s`, `${r.names.length} knots`, r.lapses.join(' '), r.fail || '');
+}
+// Without guidance a knot can go wrong. It has to be called what it is.
+if (tied.includes('knot')) for (const [o, name, lapse] of [[{ granny: true }, 'Granny', 'granny'], [{ count: [1, 1, 1] }, 'Single first throw', 'count'], [{ count: [2, 2, 1] }, 'Extra turn', 'count'], [{ pull: 1.7 }, 'Too tight', 'strangle']]) {
+  const r = await tie('knot', { level: 2, lefty: false, mouse: true, ...o }); say(r.done && r.names[0] === name && r.lapses.some(l => l.startsWith(lapse)), 'wrong knot', name, r.names.join(), r.lapses.join(' '), r.fail || '');
 }
 // Drawing the needle out can be left to the button, or to a pinch on it.
 for (const [ask, o] of [['press', { ask: true }], ['pinch', { ask: 'pinch', webcam: .003 }]]) for (const id of needles) {
@@ -48,6 +58,12 @@ for (const id of ids) {
       if (was[k]) { m.swing = Math.max(m.swing, Math.abs(i.tilt - was[k].tilt) * 57.3); m.jump = Math.max(m.jump, Math.abs(was[k].far / far - 1)); } was[k] = { tilt: i.tilt, far, last };
     } } window.__bot = null; return m;
   }, id); say(r.deep < .01 && r.swing < 2 && r.jump < .05, 'glides over the tissue', id, `${(r.deep * 100).toFixed(1)}% deep, swings ${r.swing.toFixed(1)}° and grows ${(r.jump * 100).toFixed(1)}% in a step`);
+}
+// The level: easy for a new visitor, shown beside an exercise that has knots, and remembered.
+{
+  await p.evaluate(() => { localStorage.clear(); window.__manual = false; }); await p.goto('about:blank'); await p.goto((process.env.URL || 'http://localhost:8123/') + '#stitch'); await p.waitForFunction(() => window.tenoh); const now = () => p.evaluate(() => [tenoh.sim.level, document.querySelector('#levelNow b').textContent, document.getElementById('levelNow').hidden].join());
+  const good = [await now() === '0,Beginner,false', (await p.click('#levelNow'), await p.locator('#levels').isVisible()), (await p.click('#levels [value="2"]'), await now() === '2,Advanced,false'), (await p.reload(), await p.waitForFunction(() => window.tenoh), await now() === '2,Advanced,false'), (await p.evaluate(() => tenoh.go('beads')), await p.locator('#levelNow').isHidden())]; say(good.every(Boolean), 'choice of level', good.every(Boolean) ? '' : good.join());
+  await p.evaluate(() => { localStorage.clear(); }); await p.goto('about:blank'); await p.goto(process.env.URL || 'http://localhost:8123/'); await p.waitForFunction(() => window.tenoh); for (const f of ['operators.js', 'webcam.js', 'mouse.js']) await p.evaluate(fs.readFileSync(new URL(f, import.meta.url), 'utf8'));
 }
 // The list of exercises, the suturing pad behind its own button, and the way back.
 for (const w of [1440, 1000, 390]) {

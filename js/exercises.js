@@ -4,6 +4,7 @@ import { T, rad, clamp, lerp, damp, angDiff } from './scene.js';
 import { INK, GO, BAD, PALE, dist, other, Needle, Thread, SPAN, nominal } from './sim.js';
 import { Vessel } from './vessel.js';
 import { Rope } from './rope.js';
+import { HandTie } from './tie.js';
 
 const deg = a => Math.abs(a) * 180 / Math.PI, avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0, f2 = v => v.toFixed(2), span = (a, b, n = 2) => a.toFixed(n) === b.toFixed(n) ? a.toFixed(n) : `${a.toFixed(n)} to ${b.toFixed(n)}`;
 const mesh = (sim, geo, mat, x, y, z, parent) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; (parent || sim.stage.root).add(m); return m; };
@@ -12,8 +13,10 @@ class Exercise {
   constructor() { this.step = 0; this.hint = ''; this.done = false; }
   get st() { return this.sim.stage; }
   flash(text) { this.note = { text, t: 2.6 }; }
+  outcome() { return this.report(); }
   coach(dt) { if (this.note && (this.note.t -= dt) <= 0) this.note = null; }
   progress() { return 0; }
+  get steps() { return this.constructor.steps; }
   get shown() { return this.step; } // which line of the step list is lit
   stuck = 'Take the needle behind its point, or use the gold button to have it drawn out.';
   want() { return null; } // the hand this step needs, for people steering one instrument at a time
@@ -230,8 +233,11 @@ function gripZone(ex) { // shows where to take the needle once its point is out
   const a = nd.seen(u); ex.st.ring(a, .12 * ex.sim.k, GO, { w: 3 });
 }
 
+const knotTips = m => [m.count('granny') > 0 && 'Wind the thread the opposite way on every throw. Two throws the same way make a granny knot, which slips.', m.count('count') > 0 && 'Start with a double throw, so that it holds while you make the next one. After that, one turn is enough.', m.count('strangle') > 0 && 'Stop as soon as the edges meet. A knot that is too tight cuts off the blood supply to them.', m.count('letgo') > 0 && 'Keep both ends in the jaws until the throw sits down.'];
+
 /* Stitches of every kind: in a vessel, a nerve, a glove or a skin pad. The tissue is an object with one shared set of methods. */
 export class Suturing extends Exercise {
+  static tied = true; // has a knot, so the levels matter
   tissue() { const c = this.cfg, o = this.o; return new Vessel(this.sim, { R: c.R, gap: c.gap, tilt: o * rad(28), len: c.H * 1.1, clampAt: c.H * .36 }); }
   build() {
     const s = this.sim, c = this.cfg; this.o = s.D === 'R' ? 1 : -1; this.H = c.H; this.i = 0; this.k = 0;
@@ -247,20 +253,22 @@ export class Suturing extends Exercise {
   surf(x, y) { return this.v.surf(x, y); }
   floorAt(x, y) { return this.v.surf(x, y); }
   solid(x, y) { return this.v.clear(x, y); }
-  restZ(i, p) { return this.v.clear(p.x, p.y, .03 * this.sim.k) + .012 * this.H; }
-  lure(i) { return this.tying || this.flowing !== undefined ? null : this.needle.lure(i); }
+  restZ(i, p) { return this.knot ? this.knot.restZ(i, p) : this.v.clear(p.x, p.y, .03 * this.sim.k) + .012 * this.H; }
+  lure(i) { return this.knot ? this.knot.lure(i) : this.tying || this.flowing !== undefined ? null : this.needle.lure(i); }
+  gape(i) { return this.knot?.gape(i); }
+  mate(...a) { return this.knot?.mate(...a); }
   site() { return this.cfg.sites[this.i]; }
   // The pass to make now: side 0 means either side will do. A stitch can take several passes with the same thread.
   plan() { return { side: 0, aim: this.ideal, y: this.v.siteY(this.site()) }; }
   passes() { return 1; }
   backhand() { const q = this.plan(); return !!q.side && q.side !== this.o; }
-  want() { return this.tying || this.flowing !== undefined ? null : this.sim.D; }
-  letGo(i) { this.needle.release(i); }
+  want() { return this.knot ? this.knot.want() : this.tying || this.flowing !== undefined ? null : this.sim.D; }
+  letGo(i) { if (this.knot) this.knot.letGo(i); else this.needle.release(i); }
   onClose(i) {
-    if (this.tying || this.pinched(i)) return; const p = this.needle.pass;
+    if (this.knot) { this.knot.onClose(i); return; } if (this.tying || this.pinched(i)) return; const p = this.needle.pass;
     if (!this.needle.grab(i) && p?.out && i.k === this.sim.D) this.missed = (this.missed || 0) + 1;
   }
-  onOpen(i) { this.needle.release(i); }
+  onOpen(i) { if (this.knot) this.knot.onOpen(i); else this.needle.release(i); }
   *trail(c, ux, uy, dt) { // the rest of drawing it out by itself: pull the thread to the right length and let it settle
     const g = this.thread, hi = this.band()[1], v = .42 * this.H; for (let t = 0; t < 4 && this.pend && !(g.leg ? g.pulled > g.need * 1.05 : g.tail < hi * .93); t += dt) { c.x += ux * v * dt; c.y += uy * v * dt; dt = yield c; } for (let t = 0; t < 2 && this.pend; t += dt) dt = yield c;
   }
@@ -273,6 +281,7 @@ export class Suturing extends Exercise {
     if (v.turning) this.turned = true; else if (this.turned) { this.turned = false; if (!nd.by && !nd.pass && !this.pend) this.home(); } // what turned may have come to lie over the needle
     if (this.flowing !== undefined) return this.flow(dt);
     if (this.tying) { this.tying -= dt; this.hint = this.tieText || 'Your assistant ties and cuts the suture.'; if (this.tying <= 0) { this.tying = 0; this.tieText = ''; this.next(); } return; }
+    if (this.knot) { const k = this.knot; k.update(dt); this.hint = this.note?.text || k.hint; if (k.over) this.tied(k); return; }
     if (this.prelude(dt)) return;
     if (nd.pass) { this.driving(dt); return; } v.press(0, 0, 0);
     if (this.pend) { this.pulling(dt); return; }
@@ -338,19 +347,31 @@ export class Suturing extends Exercise {
     if (r.in > id * 2 || r.out > id * 2) bad('wide', this.words.wide); if (r.in < id * .42 || r.out < id * .42) bad('shallow', this.words.shallow);
     if (Math.abs(r.in - r.out) > id * .84) bad('uneven', 'Bites unequal on the two sides'); if (r.angle > 38) bad('oblique', 'Oblique stitch'); if (r.torn || this.tight) r.ok = false;
   }
-  tie(r) {
-    this.v.addStitch(r); this.hideThread(); this.tying = 1.3; this.flash(r.ok ? 'Good stitch.' : 'Stitch placed. Check the notes at the end.');
-    if (this.needle.by && this.needle.by.k !== this.sim.D) this.needle.drop();
+  tie(r) { this.fasten(this.v.addStitch(r), r, r.ok); }
+  // Everything is through the tissue. At the first level the assistant ties it, at the others the operator does. seam: the stitch as drawn.
+  // keep: the long thread carries on afterwards. loop: what serves as the short end after a running stitch. text: what the assistant does.
+  fasten(seam, r, ok, { keep = false, loop = null, text = '' } = {}) {
+    this.low = Math.min(this.low ?? 2, this.sim.level); const said = ok ? 'Good stitch.' : 'Stitch placed. Check the notes at the end.';
+    if (!this.sim.level) { if (!text) this.flash(said); if (this.needle.by && this.needle.by.k !== this.sim.D) this.needle.drop(); if (keep) this.thread.rope.mesh.visible = false; else this.hideThread(); this.tieText = text; this.tying = 1.3; return; }
+    const t = this.thread, copy = q => q.p.map(p => ({ ...p })), long = copy(t.lead).reverse(), short = copy(loop || t.rope); for (const q of [t.lead, t.rope, loop]) if (q) q.mesh.visible = false;
+    this.knot = new HandTie(this, { c: this.st.root.worldToLocal(seam.knot.getWorldPosition(new T.Vector3())), X: long[0], E: short[0], long, short, loop: !!loop, keep, end: () => this.needle.seen(1), seam }); this.knot.rec = r; this.knot.said = said; this.note = null;
+  }
+  seamed() { for (const g of this.thread.legs) g.rope.mesh.visible = false; } // the first throw is down: from here on the stitch is drawn as one piece
+  tied(k) {
+    const r = k.rec, q = k.result; this.knot = null; (this.knots ??= []).push(q); r.knot = q.name; if (!q.ok) r.ok = false; if (q.slips) { r.slips = true; k.seam.st.full = .55; } // a knot that slips lets the edges gape again
+    if (k.keep) k.handBack(this.thread); k.remove(); this.next();
   }
   hideThread() { const t = this.thread; t.lead?.remove(); t.lead = null; for (const g of t.legs) g.rope.remove(); t.legs = []; t.rope.mesh.visible = false; }
   next() { this.i++; this.k = 0; if (this.i >= this.cfg.sites.length) { this.finishUp(); return; } this.turnTo(); this.reload(); this.lt = null; }
   turnTo() { if (this.cfg.turn) this.v.rollTo = this.v.roll + angDiff(-this.site(), this.v.roll); }
   finishUp() { this.done = true; }
   after(dt) { this.v.update(dt); this.needle.update(dt); }
-  sync(dt) { if (this.thread && !this.tying && this.flowing === undefined) this.thread.update(dt, (x, y) => this.v.surf(x, y)); }
-  progress() { return Math.min(1, (this.i + (this.k + (this.pend ? .75 : this.needle.pass ? .4 : 0)) / this.passes()) / this.cfg.sites.length); }
+  sync(dt) { if (this.knot) this.knot.sync(dt); else if (this.thread && !this.tying && this.flowing === undefined) this.thread.update(dt, (x, y) => this.v.surf(x, y)); }
+  get steps() { const s = this.constructor.steps; return this.sim.level ? [...s, this.sim.level < 2 ? 'Tie the knot: two turns, then one, then one more' : 'Tie the knot'] : s; }
+  get shown() { return this.knot ? this.steps.length - 1 : this.step; }
+  progress() { return Math.min(1, (this.i + (this.knot ? .6 + .4 * this.knot.progress : (this.k + (this.pend ? .75 : this.needle.pass ? .4 : 0)) / this.passes() * (this.sim.level ? .6 : 1))) / this.cfg.sites.length); }
   draw() {
-    const g = this.st, c = this.cfg, v = this.v, nd = this.needle; if (this.flowing !== undefined || this.tying) return; const q = this.plan(), id = q.aim;
+    if (this.knot) { this.knot.draw(); return; } const g = this.st, c = this.cfg, v = this.v, nd = this.needle; if (this.flowing !== undefined || this.tying) return; const q = this.plan(), id = q.aim;
     if (this.sim.guides && !this.pend && !nd.pass && !v.turning) {
       const e = v.gapAt(q.y) / 2, r = Math.min(id * .42, .022 * c.H); for (const s of [-1, 1]) { const p = v.from(s * (e + id), q.y), go = !q.side || s === q.side; g.ring(p, r, INK, { w: 2, fill: go ? PALE : null }); if (go) g.dot(p, 2.5, INK); }
       const a = q.side || 1; g.line([v.from(a * (e + id - r), q.y), v.from(-a * (e + id - r), q.y)], INK, 1.5, [4, 5]);
@@ -361,6 +382,11 @@ export class Suturing extends Exercise {
       const t = this.thread, cur = this.pend, a = t.leg ? t.leg.b : v.from(cur.side * (cur.gap / 2 + cur.in), cur.y), [lo, hi] = this.band(), k = t.leg ? clamp(t.pulled / t.need, 0, 1) : clamp((t.total - t.tail) / (t.total - (lo + hi) / 2), 0, 1);
       g.ring({ ...a }, .055 * c.H, (t.leg ? k >= .97 : t.tail < hi) ? GO : INK, { w: 6, frac: k });
     }
+  }
+  // What happened, with the knots if the operator tied them.
+  outcome() {
+    const o = this.report(), k = this.knots; if (!k) return o; const n = this.recs.filter(r => r.knot); // each knot belongs to one pass
+    o.rows.splice(2, 0, ['Knots tied square', `${k.filter(q => q.ok).length} of ${k.length}`]); o.tips = [...knotTips(this.sim.metrics), ...o.tips]; if (o.table && n.length) { o.table.head.push('Knot'); o.table.rows.forEach((q, i) => q.splice(-1, 0, this.recs[i].knot || '')); } return o;
   }
   table() { return { head: ['Stitch', 'Entry bite', 'Exit bite', 'Angle off square'], rows: this.recs.map((r, i) => [String(i + 1), `${f2(r.in)} mm`, `${f2(r.out)} mm`, `${r.angle.toFixed(0)}°`, r.ok]) }; }
   biteTip = `A bite of about three needle widths is`;
@@ -387,7 +413,7 @@ export class Anastomosis extends Suturing {
     this.flowing = 0; this.thread.remove(); this.needle.drop(); this.needle.obj.visible = false; const a = this.recs.map(r => ((r.theta % 6.28319) + 6.28319) % 6.28319).sort((x, y) => x - y);
     this.gaps = a.map((t, i) => ({ g: (i ? t - a[i - 1] : t + 6.28319 - a[a.length - 1]), mid: t - (i ? t - a[i - 1] : t + 6.28319 - a[a.length - 1]) / 2 })); let holes = 0;
     for (const q of this.gaps) { if (deg(q.g) > 64) { this.sim.lapse('space', 'Gap between stitches too wide'); holes++; q.leak = q.mid; } else if (deg(q.g) < 24) this.sim.lapse('space', 'Two stitches too close together'); }
-    for (const r of this.recs) if (r.torn || Math.min(r.in, r.out) < this.ideal * .42) { this.gaps.push({ leak: r.theta }); holes++; } this.holes = holes; this.v.rollTo = this.v.roll;
+    for (const r of this.recs) if (r.torn || r.slips || Math.min(r.in, r.out) < this.ideal * .42) { this.gaps.push({ leak: r.theta }); holes++; } this.holes = holes; this.v.rollTo = this.v.roll;
   }
   flow(dt) {
     const t = this.flowing += dt; this.step = 9; this.hint = t < 1.4 ? 'Clamps off.' : this.holes ? `Blood is leaking from ${this.holes} ${this.holes > 1 ? 'places' : 'place'}.` : 'Blood is flowing and the join is dry.';
@@ -399,92 +425,33 @@ export class Anastomosis extends Suturing {
 
 /* 5 ─ instrument tie: a double throw, then two single throws in alternating directions */
 export class Knot extends Exercise {
+  static tied = true;
   static id = 'knot'; static title = 'Instrument tie'; static mag = 25;
   static goal = 'Tie a square knot with the instruments: a double first throw, then two single throws, each wound the opposite way.';
   static steps = ['Take the long thread with the forceps', 'Wind it round the needle holder tip', 'Grip the short tail with the needle holder', 'Pull the ends apart until the knot is snug'];
   H = 8; focus = 1.6;
   build() {
-    const s = this.sim, o = this.o = s.D === 'R' ? 1 : -1; this.v = new Vessel(s, { R: 1, gap: .22, tilt: 0, len: 9, clampAt: 3.1 }); s.stage.setView(8, 1.6, true);
-    this.r = .034; this.c = this.v.from(0, 0); this.c.z += .05; this.flip = 1; this.throws = []; this.phase = 'take'; this.w = 0; this.need = 2; this.loops = 0; this.tight = 0;
-    this.long = new Rope(s.stage.root, 44, 5.4, this.r); this.short = new Rope(s.stage.root, 18, 1.7, this.r); this.taut = new Rope(s.stage.root, 90, 1, this.r); this.taut.mesh.visible = false; this.pull = new Rope(s.stage.root, 24, 1, this.r); this.pull.mesh.visible = false;
-    const black = new T.MeshStandardMaterial({ color: 0x15161c, roughness: .35 }); this.knot = mesh(s, new T.SphereGeometry(this.r * 2.3, 18, 12), black, this.c.x, this.c.y, this.c.z); this.knot.scale.setScalar(.01); this.layEnds(true);
+    const s = this.sim, H = this.H, o = s.D === 'R' ? 1 : -1, v = this.v = new Vessel(s, { R: 1, gap: .22, tilt: 0, len: 9, clampAt: 3.1 }); s.stage.setView(H, this.focus, true); // one stitch is through both walls already
+    const seam = v.addStitch({ side: o, in: .3, out: .3, thIn: 0, thOut: 0, theta: 0 }), E = v.from(o * .41, 0), X = v.from(-o * .41, 0), far = { x: -o * .56 * H, y: -.25 * H, z: .04 }; // the needle lies outside the view
+    const line = (a, b, f) => Array.from({ length: 30 }, (_, i) => { const t = i / 29, p = { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) + f(t) }; return { ...p, z: v.surf(p.x, p.y) + .04 }; });
+    this.knot = new HandTie(this, { c: v.from(0, 0, v.zc + v.R + .1), E, X, long: line(X, far, t => 1.1 * Math.sin(t * 2.6)), short: line(E, { x: o * 1.75, y: .1 }, t => .3 * Math.sin(t * 2.4)), end: () => far, seam }); for (let i = 0; i < 60; i++) this.knot.sync(1 / 60);
   }
-  layEnds(now) { // the long thread starts on the forceps side; each throw crosses the ends over
-    const L = -this.o * this.flip; this.long.pin = [this.c, null]; this.short.pin = [this.c, null]; this.long.len = 5.4;
-    this.long.lay(t => ({ x: L * Math.sin(Math.min(1, t * 1.2) * 1.5) * 2.5 + L * t * .3, y: -t * t * 1.5 + .5 * Math.sin(t * 5), z: this.v.surf(L * t * 2.8, -t * t * 1.5 + .5 * Math.sin(t * 5)) + .05 }));
-    this.short.lay(t => ({ x: -L * t * 1.45, y: .35 * Math.sin(t * 2.4), z: this.c.z + .1 * t })); if (now) for (let i = 0; i < 40; i++) { this.long.step(.016, this.floor); this.short.step(.016, this.floor); }
-  }
-  floor = (x, y) => this.v.surf(x, y);
   surf(x, y) { return this.v.surf(x, y); }
   solid(x, y) { return this.v.clear(x, y); }
-  restZ(i, p) { return Math.max(this.v.clear(p.x, p.y, .04) + .16, this.phase === 'wind' ? 2.28 : 0); }
-  lure(i) { const s = this.sim; if (i.k === s.N) { if (this.phase !== 'take') return null; const q = s.closest(i, this.long); if (q.d < s.near(i) && q.t >= .22) i.sees = q; return q.p; } if (this.phase !== 'wind' || !this.loops) return null; if (s.apart(i, this.tail) < s.near(i) * 1.2) i.sees = this.tail; return this.tail; }
-  want() { return this.phase === 'take' || this.phase === 'wind' && this.loops < this.need ? this.sim.N : this.phase === 'wind' ? this.sim.D : null; }
-  letGo() { this.reset(); }
-  get tail() { const q = this.short.p; return q[q.length - 2]; }
-  onClose(i) {
-    const s = this.sim;
-    if (i.k === s.N && this.phase === 'take') {
-      const q = s.closest(i, this.long); if (q.d > s.near(i)) return; if (q.t < .22) { this.flash('Take it further from the vessel, about halfway along.'); return; }
-      this.at = Math.min(.75, q.t); i.hold = this.long; i.holdGap = .03; this.phase = 'wind'; this.w = 0; this.last = null; this.long.pin = [this.c, null];
-    } else if (i.k === s.D && this.phase === 'wind') {
-      if (s.apart(i, this.tail) > s.near(i) * 1.2) return; if (!this.loops) { this.flash('Wind the long thread round the needle holder first.'); return; }
-      if (this.loops !== this.need) s.lapse('count', this.need === 2 ? 'First throw was not double' : 'Extra turn on a single throw');
-      const dir = Math.sign(this.w), prev = this.throws.at(-1); if (prev && prev.dir === dir) s.lapse('granny', 'Wound the same way twice: a granny knot, which slips');
-      this.cur = { dir, loops: this.loops, max: 0 }; this.phase = 'pull'; i.hold = this.short; i.holdGap = .03; this.d0 = dist(s.i.L, s.i.R); this.tight = 0; this.snug = 0; this.slide = 0;
-    }
+  restZ(i, p) { return this.knot.restZ(i, p); }
+  lure(i) { return this.knot.lure(i); }
+  gape(i) { return this.knot.gape(i); }
+  mate(...a) { return this.knot.mate(...a); }
+  want() { return this.knot.want(); }
+  letGo(i) { this.knot.letGo(i); }
+  onClose(i) { this.knot.onClose(i); }
+  onOpen(i) { this.knot.onOpen(i); }
+  update(dt) { this.coach(dt); this.v.update(dt); const k = this.knot; k.update(dt); this.step = this.sim.level < 2 ? k.step : -1; this.hint = this.note?.text || k.hint; this.done = k.over; }
+  after(dt) { this.v.update(dt); }
+  sync(dt) { this.knot.sync(dt); }
+  progress() { return this.knot.progress; }
+  draw() { this.knot.draw(); }
+  report() {
+    const k = this.knot.result, t = k.throws, m = this.sim.metrics; return { rows: [['Knot', k.square ? 'Square, lies flat' : 'Granny, can slip'], ['Turns in each throw', t.map(q => q.loops).join(', ') + ' (aim 2, 1, 1)'], ['Peak tension', t.map(q => q.tight ? 'high' : 'good').join(', ')]], tips: knotTips(m) };
   }
-  onOpen(i) {
-    if (!i.hold) return; i.hold = null; const s = this.sim;
-    if (this.phase === 'pull') { if (this.tight >= .85) return this.lock(); if (this.snug > 0) return; this.reset('Do not let go until the throw is snug.'); s.lapse('letgo', 'Let go before the throw was snug'); }
-    else if (this.phase === 'wind' && i.k === s.N) this.reset('The thread slipped. Take it again.');
-  }
-  reset(msg) { for (const k of 'LR') this.sim.i[k].hold = null; this.phase = 'take'; this.w = 0; this.loops = 0; this.tight = 0; this.taut.mesh.visible = this.pull.mesh.visible = false; this.short.mesh.visible = true; this.layEnds(); if (msg) this.flash(msg); }
-  lock() {
-    const c = this.cur, s = this.sim; c.tight = c.max; if (c.max > 1.45) s.lapse('strangle', 'Throw pulled too tight: it strangles the wall'); this.throws.push(c); this.need = 1; this.flip = -this.flip; const n = this.throws.length; this.knot.scale.set(.7 + n * .22, .7 + n * .2, .5 + n * .18);
-    if (n === 1) this.v.addStitch({ side: 1, in: .3, out: .3, thIn: 0, thOut: 0, theta: 0, k: 0 }); this.reset(); if (n >= 3) { this.done = true; this.long.mesh.visible = false; this.short.len = .5; this.short.lay(t => ({ x: t * .4, y: t * .1, z: this.c.z }), true); } else this.flash(`Throw ${n} is snug. Now wind the other way.`);
-  }
-  update(dt) {
-    this.coach(dt); const s = this.sim, n = s.i[s.N], d = s.i[s.D]; this.v.update(dt); this.step = { take: 0, wind: this.loops >= this.need ? 2 : 1, pull: 3 }[this.phase];
-    if (this.phase === 'take') this.hint = 'Close the forceps on the long thread, about halfway along.';
-    if (this.phase === 'wind') {
-      const x = n.x - d.x, y = n.y - d.y, r = Math.hypot(x, y), a = Math.atan2(y, x); if (this.last !== null && r > .12 && r < 3.4) this.w += angDiff(a, this.last); this.last = a;
-      this.loops = Math.floor((Math.abs(this.w) + rad(55)) / (2 * Math.PI)); const prev = this.throws.at(-1);
-      this.hint = this.loops >= this.need ? 'Keep the loop on. Take the end of the short tail with the needle holder.' : `Circle the forceps round the needle holder tip, ${prev ? prev.dir > 0 ? 'clockwise' : 'anticlockwise' : 'either way'}: ${this.need === 2 ? 'two turns' : 'one turn'}.`;
-    }
-    if (this.phase === 'pull') {
-      const t = clamp((dist(n, d) - Math.max(.9, this.d0)) / 2, 0, 2); this.slide = damp(this.slide, clamp(t * 1.6, 0, 1), 9, dt); this.tight = t; this.cur.max = Math.max(this.cur.max, t); this.snug = t >= .85 ? this.snug + dt : 0;
-      this.hint = t < .85 ? 'Pull your hands apart, level with the vessel.' : 'Snug. Stop pulling and let go.'; if (t > 1.45) this.hint = 'Too tight. Ease off.'; if (this.snug > 1.4) this.lock();
-    }
-    if (this.note) this.hint = this.note.text;
-  }
-  sync(dt) {
-    const s = this.sim, n = s.i[s.N], d = s.i[s.D]; this.long.glow(this.phase === 'take' && n.sees && !n.closed ? .5 : 0, dt); this.short.glow(this.phase === 'wind' && d.sees && !d.closed ? .5 : 0, dt); if (this.done) { this.short.step(dt, this.floor); return; }
-    if (this.phase === 'take') { this.long.pin = [this.c, null]; this.long.step(dt, this.floor); this.short.step(dt, this.floor); return; }
-    // Thread under the operator's control: from the knot, round the needle holder, to the forceps
-    const P = [], N = { x: n.x, y: n.y, z: n.z }, k = this.phase === 'pull' ? this.slide : 0, turns = Math.abs(this.phase === 'pull' ? this.cur.loops : this.w / 6.28318), dir = Math.sign(this.phase === 'pull' ? this.cur.dir : this.w) || 1;
-    const C = { x: lerp(d.x, this.c.x, k), y: lerp(d.y, this.c.y, k), z: lerp(d.z + .05, this.c.z + .04, k) }, R = lerp(.2, .06, k), M = 90, aEnd = Math.atan2(n.y - C.y, n.x - C.x) - dir * 1.2, a0 = aEnd - dir * turns * 6.28318;
-    const body = Math.cos(d.yaw), by = Math.sin(d.yaw), q = turns > .15 ? .3 : .5;
-    for (let i = 0; i < M; i++) {
-      const t = i / (M - 1); let p; const coil = u => { const a = a0 + dir * u * turns * 6.28318, up = (u - .5) * turns * .13 * (1 - k); return { x: C.x + Math.cos(a) * R + body * (up + .12 * (1 - k)), y: C.y + Math.sin(a) * R + by * (up + .12 * (1 - k)), z: C.z + .1 * (1 - k) + up * .6 }; };
-      if (turns < .15) p = { x: lerp(this.c.x, N.x, t), y: lerp(this.c.y, N.y, t), z: lerp(this.c.z, N.z, t) + Math.sin(t * Math.PI) * .12 };
-      else if (t < q) { const e = coil(0), u = t / q; p = { x: lerp(this.c.x, e.x, u), y: lerp(this.c.y, e.y, u), z: lerp(this.c.z, e.z, u) + Math.sin(u * Math.PI) * .1 }; }
-      else if (t < .75) p = coil((t - q) / (.75 - q)); else { const e = coil(1), u = (t - .75) / .25; p = { x: lerp(e.x, N.x, u), y: lerp(e.y, N.y, u), z: lerp(e.z, N.z, u) }; }
-      p.z = Math.max(p.z, this.v.surf(p.x, p.y) + this.r); const g = this.taut.p[i]; g.x = p.x; g.y = p.y; g.z = p.z;
-    }
-    this.taut.mesh.visible = true; this.taut.draw(); this.long.pin = [N, null]; this.long.len = 5.4 * (1 - (this.at || .5)); this.long.step(dt, this.floor);
-    if (this.phase === 'pull') { this.pull.mesh.visible = true; this.short.mesh.visible = false; this.pull.p.forEach((g, i) => { const t = i / 23; g.x = lerp(this.c.x, d.x, t); g.y = lerp(this.c.y, d.y, t); g.z = Math.max(lerp(this.c.z, d.z, t), this.v.surf(g.x, g.y) + this.r); }); this.pull.draw(); } else this.short.step(dt, this.floor);
-  }
-  progress() { return Math.min(1, (this.throws.length + ({ take: 0, wind: .3, pull: .7 }[this.phase])) / 3); }
-  draw() {
-    const g = this.st, s = this.sim, d = s.i[s.D], n = s.i[s.N]; if (!s.guides) return;
-    if (this.phase === 'take') g.ring(this.long.p[Math.round(43 * .5)], .24, INK, { w: 3 });
-    if (this.phase === 'wind') {
-      if (this.loops < this.need) { const f = clamp(Math.abs(this.w) / (this.need * 6.28318 - rad(55)), 0, 1); g.ring(d, .85, LOOK.faint, { w: 2, dash: [5, 6] }); g.ring(d, .85, GO, { w: 5, frac: f }); }
-      else g.ring(this.tail, .28, GO, { w: 3 });
-    }
-    if (this.phase === 'pull') { const L = { x: -1.3, y: -2.15, z: 0 }, R = { x: 1.3, y: -2.15, z: 0 }, at = t => ({ x: lerp(-1.3, 1.3, t / 2), y: -2.15, z: 0 }); g.line([L, R], LOOK.band, 12); g.line([at(.85), at(1.45)], GO, 12); g.dot(at(this.tight), 8, this.tight > 1.45 ? BAD : INK, '#fff'); g.label({ x: 0, y: -2.15 }, 'Tension', INK, 22); }
-  }
-  report() { const t = this.throws, alt = t.every((q, i) => !i || q.dir !== t[i - 1].dir); return { rows: [['Knot', alt ? 'Square, lies flat' : 'Granny, can slip'], ['Turns in each throw', t.map(q => q.loops).join(', ') + ' (aim 2, 1, 1)'], ['Peak tension', t.map(q => q.max > 1.45 ? 'high' : 'good').join(', ')]], tips: [!alt && 'Wind the thread the opposite way on every throw.', t.some(q => q.max > 1.45) && 'Stop as soon as the edges meet. A tight knot cuts off blood supply to the wall.', this.sim.metrics.count('letgo') > 0 && 'Keep both ends in the jaws until the throw sits down.'] }; }
 }
-

@@ -11,7 +11,7 @@ const BASE = { R: rad(-62), L: rad(-118) };
 const BODY = [[0, 0], ...[0, .15, .3, .5, .7, .95, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 4, 4.8].flatMap(d => [[d, 1], [d, -1]])]; // places along the jaws and the shaft: how far back from the tip, and on which side
 
 export class Sim {
-  constructor(stage) { this.stage = stage; this.guides = true; this.handed = 'R'; this.ex = null; this.badge = { w: .18, h: .06 }; /* size of the help button, as a share of the view */ }
+  constructor(stage) { this.stage = stage; this.guides = true; this.level = 0; /* 0 stitches are tied for you, 1 tie them with guidance, 2 without */ this.handed = 'R'; this.ex = null; this.badge = { w: .18, h: .06 }; /* size of the help button, as a share of the view */ }
   get D() { return this.handed; } get N() { return other(this.handed); }
   start(ex) {
     this.stage.clear(); this.aside = false; this.ex = ex; this.H = ex.H; this.k = (ex.H / 5) ** .75; this.reach = ex.H * .05; this.metrics = new Metrics(); this.started = this.ended = false; this.settle = 0;
@@ -82,8 +82,8 @@ export class Sim {
   land(i, need) { return this.pick(i, p => Math.max(need(p), this.over(i, p))); }
   // How high something r thick has to be at x, y to touch neither the tissue nor the clamps.
   stand(x, y, r) { const ex = this.ex, h = ex.solid?.(x, y) || 0; return Math.max(h && h + r, ex.v?.rig?.(x, y, r) || 0); }
-  body(i, p, f) { // calls f for every place along the instrument that has something under it: the height needed there, and how far it is from the tip
-    const k = this.k, a = i.yaw + i.aim, c = Math.cos(a), n = Math.sin(a), w = (i.hold ? i.gap : Math.max(i.gap, .42)) * k / 2; /* room to open the jaws */ for (const [d, s] of BODY) { const e = d * k, o = s * (w + .03 * e), h = this.stand(p.x + c * e - n * o, p.y + n * e + c * o, (.03 + .05 * d) * k); if (h) f(h, e); }
+  body(i, p, f) { // calls f for every place along the instrument that has something under it, which may be the other instrument (mate): the height needed there, and how far it is from the tip
+    const k = this.k, a = i.yaw + i.aim, c = Math.cos(a), n = Math.sin(a), w = (i.hold ? i.gap : Math.max(i.gap, .42)) * k / 2; /* room to open the jaws */ for (const [d, s] of BODY) { const e = d * k, o = s * (w + .03 * e), x = p.x + c * e - n * o, y = p.y + n * e + c * o, r = (.03 + .05 * d) * k, h = Math.max(this.stand(x, y, r), this.ex.mate?.(i, x, y, r) || 0); if (h) f(h, e); }
   }
   over(i, p) { const t = Math.tan(this.stage.inst[i.k].rest); let z = 0; if (!this.ex.enters?.(i)) this.body(i, p, (h, e) => { z = Math.max(z, h - e * t); }); return z; } // the lowest the tip can be at p without cutting into anything
   // An instrument that is held in place by what it has taken hold of cannot stay higher, so its shaft gives way a little.

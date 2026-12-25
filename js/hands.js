@@ -182,7 +182,7 @@ export class HandInput {
     const L = this.hand.L, R = this.hand.R;
     if (f.i === 0) { // is the picture good enough to work with? Ask for a change, but not for ever
       const t = this.travel, lo = Math.min(L.y, R.y), hi = Math.max(L.y, R.y), p = [L.palm, R.palm], x = [L.x, R.x].map(v => v / this.aspect);
-      f.tip = this.light < 40 ? 'It is too dark to follow your hands well. Add light from the front.' : Math.max(...p) > .36 ? 'Move back a little from the camera.' : Math.min(...p) < .09 ? 'Move closer to the camera.' : hi > 1.02 - t * .64 ? 'Lower your hands, or tilt the camera up.' : lo < t * .3 ? 'Raise your hands, or tilt the camera down.' : Math.min(...x) < .07 || Math.max(...x) > .93 ? 'Bring your hands closer together.' : '';
+      f.tip = this.light < 40 ? 'It is too dark to follow your hands well. Add light from the front.' : Math.max(...p) > .36 ? 'Move back a little from the camera.' : Math.min(...p) < .09 ? 'Move closer to the camera.' : hi > 1.02 - t * .64 ? 'Lower your hands, or tilt the camera up.' : lo < t * .3 ? 'Raise your hands, or tilt the camera down.' : Math.min(...x) < .07 || Math.max(...x) > .93 ? 'Bring your hands closer together.' : Math.abs(L.x - R.x) < .4 ? 'Hold your hands a little further apart.' : ''; // x is in picture heights
       if (f.tip && (f.asked = (f.asked || 0) + dt) < 7) { f.t = 0; f.s = { L: [], R: [] }; return; } f.tip = '';
     }
     // Each pose has to look right before its timer runs.

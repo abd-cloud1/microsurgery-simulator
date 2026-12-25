@@ -18,6 +18,21 @@ window.makeBot = (id, o = {}) => {
     yield* regrab(e); for (let n = 0; n < 900 && nd.pass; n++) { c[k].x += ux * sim.H * .004; c[k].y += uy * sim.H * .004; yield; }
   }
   function* take(nd, k, u) { for (let t = 0; t < 6; t++) { yield* jaws(k, false); yield* aim(k, () => nd.at(u)); yield* jaws(k, true); if (nd.by) return; } }
+  // Tie by hand: the forceps take the long thread and wind it round the needle holder, which then takes the short end. Both draw apart.
+  // o.granny: always wind the same way. o.count: turns in each throw. o.first: the direction of the first throw.
+  function* tie(e) {
+    const h = e.knot, d = D(), n = N(), u = sim.H / 8, over = { ...h.c, x: h.c.x + (e.o || (d === 'R' ? 1 : -1)) * .12 * u }; let tries = 0; yield* jaws(d, false); yield* jaws(n, false);
+    while (h.phase !== 'cut') {
+      if (tries++ > 9) { window.botFail = `knot not finished: ${h.phase}, ${h.throws.length} throws, ${h.loops} of ${h.need} turns: ${h.hint}`; return; }
+      yield* aim(d, over); if (h.phase === 'free') { yield* aim(n, () => h.off.p[Math.min(40, Math.max(4, Math.round(.3 * sim.H / h.off.len * 43)))]); yield* jaws(n, true); if (h.phase === 'free') { yield* jaws(n, false); continue; } }
+      const turns = o.count?.[h.throws.length] || h.need, way = o.granny ? 1 : h.way || o.first || 1; let a = Math.atan2(c[n].y - c[d].y, c[n].x - c[d].x);
+      for (let q = 0; q < 900 && h.phase === 'wind' && h.w * way < turns * 6.283 - .3; q++) { a += way * .06; yield* go(n, c[d].x + Math.cos(a) * .9 * u, c[d].y + Math.sin(a) * .9 * u, .9); yield; }
+      for (let t = 0; t < 4 && h.phase === 'wind'; t++) { yield* aim(d, () => h.grip); yield* jaws(d, true); if (h.phase === 'wind') yield* jaws(d, false); } if (h.phase !== 'pull') continue;
+      const p = flat(sim.i[d]), q = flat(sim.i[n]), m = Math.hypot(p.x - q.x, p.y - q.y) || 1, ux = (p.x - q.x) / m, uy = (p.y - q.y) / m, to = o.pull || 1.05; for (let t = 0; t < 700 && h.phase === 'pull' && h.tight < to; t++) { for (const [k, s] of [[d, 1], [n, -1]]) { c[k].x += ux * s * .012 * u; c[k].y += uy * s * .012 * u; } yield; }
+      yield* wait(.4); yield* jaws(d, false);
+    }
+    while (e.knot === h && !e.done) yield; yield* jaws(n, false);
+  }
   const S = {
     *steady() { const e = sim.ex; for (const k of [D(), N()]) { yield* go(k, e.spots[k].x, e.spots[k].y); while (e.step === (k === D() ? 0 : 1)) yield; } while (e.step === 2) yield; yield* aim(D(), e.path[0]); while (!e.on) yield; for (const p of e.path) yield* go(D(), p.x, p.y, .3); yield* aim(D(), e.path[120]); yield* wait(.3); },
     *beads() { const e = sim.ex; for (let t = 0; t < 24 && !e.done; t++) { const b = e.beads.find(b => !b.well), w = e.wells.find(w => !w.full), has = k => b.by === sim.i[k]; yield* aim(N(), () => b); yield* jaws(N(), true); if (!has(N())) { yield* jaws(N(), false); yield* wait(.6); continue; } yield* go(N(), -.2 * e.o, -.5); yield* wait(slow ? .4 : 0); for (let q = 0; q < 5 && !has(D()); q++) { yield* jaws(D(), false); yield* aim(D(), () => b); yield* jaws(D(), true); } yield* jaws(N(), false); if (has(D())) yield* aim(D(), { ...w, z: .31 }); yield* jaws(D(), false); } },
@@ -42,6 +57,7 @@ window.makeBot = (id, o = {}) => {
         const u = { x: -Math.cos(e.v.tilt) * side, y: -Math.sin(e.v.tilt) * side }, t = e.thread, far = () => t.leg ? t.pulled > t.need * 1.12 : t.tail < (e.band()[0] + e.band()[1]) / 2;
         for (let q = 0; q < 900 && e.pend && !far(); q++) { c[k].x += u.x * sim.H * .004; c[k].y += u.y * sim.H * .004; yield; } for (let q = 0; q < 200 && e.pend; q++) yield;
         if (e.pend) { window.botFail = `not finished at pass ${i}: tail ${t.tail.toFixed(2)} pulled ${t.pulled.toFixed(2)} of ${t.need.toFixed(2)}`; return; }
+        if (e.knot) { yield* tie(e); if (window.botFail) return; if (!e.done) yield* rest(); }
       }
     },
     *prep() {
@@ -69,16 +85,9 @@ window.makeBot = (id, o = {}) => {
       }
       if (!e.lined) { window.botFail = 'not lined up ' + e.off; return; } yield* S.suture();
     },
-    *knot() {
-      const e = sim.ex, d = D(), n = N(); let dir = 1; while (!e.done) {
-        yield* jaws(n, false); yield* jaws(d, false); yield* aim(d, { x: .2, y: .1, z: 2.3 }); yield* aim(n, () => e.long.p[22]); yield* jaws(n, true); if (e.phase !== 'wind') { window.botFail = 'no grab'; return; }
-        let a = Math.atan2(c[n].y - c[d].y, c[n].x - c[d].x); const turns = e.need; for (let q = 0; q < 900 && Math.abs(e.w) < turns * 6.28 - .3; q++) { a += dir * .06; yield* go(n, c[d].x + Math.cos(a) * .9, c[d].y + Math.sin(a) * .9, .9); yield; }
-        yield* aim(d, () => e.tail); if (e.loops !== turns) window.loopNote = (window.loopNote || '') + ` loops ${e.loops}/${turns}`; yield* jaws(d, true); if (e.phase !== 'pull') { window.botFail = 'no tail ' + e.phase + ' ' + e.hint; return; }
-        const s = Math.sign(sim.i[d].x - sim.i[n].x) || 1; for (let q = 0; q < 500 && e.phase === 'pull' && e.tight < 1; q++) { c[d].x += s * .02; c[n].x -= s * .02; yield; } for (let q = 0; q < 200 && e.phase === 'pull'; q++) yield; if (!o.granny) dir = -dir;
-      }
-    }
+    *knot() { yield* tie(sim.ex); }
   };
   const g = (S[id] || S.suture)(); let fin = false;
   return () => { if (!fin) { const r = g.next(); fin = r.done; window.botDone = fin; } const o2 = {}; for (const k of 'LR') o2[k] = { ...c[k], x: c[k].x + (Math.random() - .5) * jit * sim.H, y: c[k].y + (Math.random() - .5) * jit * sim.H }; return o2; };
 };
-window.runBot = (id, o, max = 400, snaps = []) => { window.__manual = true; window.botFail = null; window.botDone = false; window.loopNote = ''; if (o?.lefty !== undefined) { document.getElementById('lefty').checked = o.lefty; document.getElementById('lefty').onchange(); } tenoh.go(id); window.__bot = null; let b = makeBot(id, o); if (o?.webcam !== undefined) b = viaWebcam(b, o.webcam); if (o?.mouse) b = viaMouse(b); window.__bot = b; let t = 0; while (t < max && !tenoh.sim.ex.done && !window.botFail) { tenoh.step(.016, performance.now()); t += .016; if (window.botDone && !tenoh.sim.ex.done && t > (window.tEnd ??= t + 14)) break; } window.tEnd = undefined; const m = tenoh.sim.metrics, e = tenoh.sim.ex; const r = { id, done: e.done, t: +m.time.toFixed(1), step: e.step, prog: +e.progress().toFixed(2), hint: e.hint, fail: window.botFail, note: window.loopNote, lapses: m.lapses.map(l => l.code + '@' + l.t.toFixed(0)), path: Math.round(m.path), moves: m.moves }; if (e.done) r.rep = e.report(); return r; };
+window.runBot = (id, o, max = 400, snaps = []) => { window.__manual = true; window.botFail = null; window.botDone = false; window.loopNote = ''; if (o?.lefty !== undefined) { document.getElementById('lefty').checked = o.lefty; document.getElementById('lefty').onchange(); } const l = document.querySelector(`[name=level][value="${o?.level || 0}"]`); if (!l.checked) { l.checked = true; l.onchange(); } tenoh.go(id); window.__bot = null; let b = makeBot(id, o); if (o?.webcam !== undefined) b = viaWebcam(b, o.webcam); if (o?.mouse) b = viaMouse(b); window.__bot = b; let t = 0; while (t < max && !tenoh.sim.ex.done && !window.botFail) { tenoh.step(.016, performance.now()); t += .016; if (window.botDone && !tenoh.sim.ex.done && t > (window.tEnd ??= t + 14)) break; } window.tEnd = undefined; const m = tenoh.sim.metrics, e = tenoh.sim.ex; const r = { id, done: e.done, t: +m.time.toFixed(1), step: e.step, prog: +e.progress().toFixed(2), hint: e.hint, fail: window.botFail, note: window.loopNote, lapses: m.lapses.map(l => l.code + '@' + l.t.toFixed(0)), path: Math.round(m.path), moves: m.moves }; if (e.done) r.rep = e.outcome(); return r; };

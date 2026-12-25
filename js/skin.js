@@ -46,14 +46,14 @@ class Mattress extends Pad { // two passes for each stitch, out and back
   static steps = WAYS;
   passes() { return 2; }
   update(dt) { super.update(dt); const n = this.needle, on = n.pass || n.by; this.step = this.k ? this.pend ? 4 : !this.needle.pass && (!n.by || n.back !== this.backhand()) ? 2 : 3 : on ? 1 : 0; }
-  tie(r) { const a = this.recs.at(-2); this.join(a, r); this.hideThread(); this.tying = 1.3; this.flash(a.ok && r.ok ? 'Good stitch.' : 'Stitch placed. Check the notes at the end.'); if (this.needle.by && this.needle.by.k !== this.sim.D) this.needle.drop(); }
+  tie(r) { const a = this.recs.at(-2), s = this.join(a, r); this.fasten(s, r, a.ok && r.ok); }
 }
 export class PadVertical extends Mattress {
   static id = 'pad-vertical'; static title = 'Vertical mattress';
   static goal = 'Place three vertical mattress stitches: far from the edge on the way out, close to the edge on the way back, both in one line.';
   cfg = { H: 200 / 3.5, nr: 13.5, nt: .95, grip: .66, draw: .12, ease: .5, aim: 5, sites: [0, 10, -10], spread: 6.4 }; aimGap = 10;
   plan() { const y = this.site(); return this.k ? { side: -this.o, aim: 1.5, y: this.recs.at(-1)?.y ?? y } : { side: this.o, aim: 5, y }; }
-  join(a, b) { this.v.addVertical(a, b); const d = Math.abs((a.y + a.yo) / 2 - (b.y + b.yo) / 2); (this.off ??= []).push(d); if (d > 2) { this.sim.lapse('line', 'Near and far bites not in one line'); b.ok = false; } }
+  join(a, b) { const s = this.v.addVertical(a, b), d = Math.abs((a.y + a.yo) / 2 - (b.y + b.yo) / 2); (this.off ??= []).push(d); if (d > 2) { this.sim.lapse('line', 'Near and far bites not in one line'); b.ok = false; } return s; }
   rows() { const r = this.recs, f = n => avg(r.filter((_, i) => i % 2 === n).flatMap(q => [q.in, q.out])).toFixed(1); return [...super.rows(), ['Far and near bite', `${f(0)} and ${f(1)} mm (aim 5 and 1.5)`]]; }
   tipsHere() { return [this.sim.metrics.count('line') > 0 && 'Bring the needle back in the same line as the first pass, so the edges turn out evenly.']; }
 }
@@ -62,7 +62,7 @@ export class PadHorizontal extends Mattress {
   static goal = 'Place three horizontal mattress stitches: across the cut, 6 mm along the edge, then back to the side where you began.';
   cfg = { H: 200 / 3.5, nr: 13.5, nt: .95, grip: .66, draw: .12, ease: .5, aim: 5, sites: [0, 12, -12], spread: 6.6 }; aimGap = 12;
   plan() { const y = this.site(); return this.k ? { side: -this.o, aim: 5, y: (this.recs.at(-1)?.yo ?? y + 3) - 6 } : { side: this.o, aim: 5, y: y + 3 }; }
-  join(a, b) { this.v.addHorizontal(a, b); const d = Math.abs((a.y + a.yo) / 2 - (b.y + b.yo) / 2); (this.off ??= []).push(d); if (d < 3.5 || d > 9) { this.sim.lapse('step', d < 3.5 ? 'The two passes sit too close together' : 'The two passes sit too far apart'); b.ok = false; } }
+  join(a, b) { const s = this.v.addHorizontal(a, b), d = Math.abs((a.y + a.yo) / 2 - (b.y + b.yo) / 2); (this.off ??= []).push(d); if (d < 3.5 || d > 9) { this.sim.lapse('step', d < 3.5 ? 'The two passes sit too close together' : 'The two passes sit too far apart'); b.ok = false; } return s; }
   rows() { return [...super.rows(), ['Distance between passes', `${avg(this.off).toFixed(1)} mm (aim 6)`]]; }
   tipsHere() { return [this.sim.metrics.count('step') > 0 && 'Move about 6 mm along the edge before you come back. That distance spreads the tension.']; }
 }
@@ -73,9 +73,14 @@ export class PadRunning extends Pad {
   cfg = { H: 200 / 3.5, nr: 13.5, nt: .95, grip: .66, draw: .12, ease: .5, aim: 4, sites: [14, 8.4, 2.8, -2.8, -8.4, -14], spread: 3.9 }; aimGap = 5.6;
   plan() { return { side: this.o, aim: 4, y: this.site() }; }
   tie(r) {
-    const n = this.i, last = n === this.count - 1; if (!n) { this.v.addStitch(r); this.thread.rope.mesh.visible = false; this.tieText = 'Your assistant ties the first knot and leaves the long thread.'; this.tying = 1.3; return; }
-    this.v.addRun(this.recs[n - 1], r, last); for (const g of this.thread.legs) g.rope.remove(); this.thread.legs = []; if (last) { this.hideThread(); this.tieText = 'Your assistant ties off the end.'; this.tying = 1.3; } else { this.flash('Good. Same again, a little further along.'); this.next(); }
+    const n = this.i, t = this.thread; if (!n) { this.fasten(this.v.addStitch(r), r, r.ok, { keep: true, text: 'Your assistant ties the first knot and leaves the long thread.' }); return; }
+    const end = this.v.addRun(this.recs[n - 1], r, this.last); if (this.last) { this.fasten(end, r, r.ok, { loop: t.legs[0].rope, text: 'Your assistant ties off the end.' }); return; }
+    for (const g of t.legs) g.rope.remove(); t.legs = []; this.flash('Good. Same again, a little further along.'); this.next();
   }
+  get last() { return this.i === this.count - 1; }
+  get standing() { return this.sim.level && this.last && this.thread.leg; } // the last loop is not drawn flat by someone who ties, because it serves as the short end
+  onThrough(nd, p) { super.onThrough(nd, p); const g = this.standing; if (g) g.min = Math.min(g.from, Math.max(g.min, .4 * this.H)); }
+  pulling(dt) { super.pulling(dt); if (this.standing && this.needle.by) this.hint = this.note?.text || (this.set ? 'Leave that loop standing. You tie with it.' : 'Draw the thread through, but leave the last loop standing.'); }
   reload() { if (!this.recs?.length) super.reload(); } // the same thread carries on
   rows() { return [...super.rows(), ['Loops drawn too tight', String(this.sim.metrics.count('tight'))]]; }
 }

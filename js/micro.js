@@ -209,7 +209,7 @@ export class Nerve extends Suturing {
   H = 8; cfg = { H: 8, R: 1, gap: .28, nr: 1.45, nt: .1, aim: .24, turn: true, sites: [0, 180, 90, 270].map(rad) };
   where = 'Bring the point over the outer layer, just beside the cut edge.'; lost = 'Take the needle again behind the edge.'; tearText = 'Needle dragged sideways and tore the outer layer'; words = { wide: 'Bite too deep: it can catch the fibres', shallow: 'Bite too close to the edge' };
   tissue() { const c = this.cfg, v = new Vessel(this.sim, { R: c.R, gap: c.gap, tilt: this.o * rad(28), len: 8.8, clampAt: 2.9, nerve: true }); this.end = -this.o; this.ix = this.end > 0 ? 1 : 0; this.off = (Math.random() < .5 ? 1 : -1) * rad(44 + Math.random() * 22); v.roll1(1 - this.ix, 0); v.roll1(this.ix, this.off); this.good = 0; return v; }
-  get shown() { return this.lined ? this.step + 1 : 0; }
+  get shown() { return !this.lined ? 0 : this.knot ? super.shown : this.step + 1; }
   want() { return this.lined ? super.want() : this.sim.N; }
   onClose(i) {
     if (this.lined || i.k === this.sim.D) return super.onClose(i); const t = this.v.to(i), d = this.end * t.s, R = this.cfg.R; if (Math.abs(t.y) > R * .97 || Math.abs(t.s) > 2.2) return;
@@ -246,7 +246,7 @@ export class EndToSide extends Anastomosis {
     this.flowing = 0; this.thread.remove(); this.needle.drop(); this.needle.obj.visible = false; const q = this.recs.map(r => ({ r, p: this.v.edge(r.theta), f: ((r.theta % 6.28319) + 6.28319) % 6.28319 })).sort((a, b) => a.f - b.f); let holes = 0;
     this.gaps = q.map((a, i) => { const b = q[(i + 1) % q.length]; return { g: Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y), mid: a.f + (((b.f - a.f) + 6.28319) % 6.28319) / 2 }; });
     for (const z of this.gaps) { if (z.g > 1.12) { this.sim.lapse('space', 'Gap between stitches too wide'); holes++; z.leak = z.mid; } else if (z.g < .32) this.sim.lapse('space', 'Two stitches too close together'); }
-    for (const r of this.recs) if (r.torn || Math.min(r.in, r.out) < this.ideal * .42) { this.gaps.push({ leak: r.theta }); holes++; } this.holes = holes; this.v.leanTo = 1;
+    for (const r of this.recs) if (r.torn || r.slips || Math.min(r.in, r.out) < this.ideal * .42) { this.gaps.push({ leak: r.theta }); holes++; } this.holes = holes; this.v.leanTo = 1;
   }
   flow(dt) {
     const t = this.flowing += dt; this.step = 9; this.hint = t < 1.4 ? 'Clamps off.' : this.holes ? `Blood is leaking from ${this.holes} ${this.holes > 1 ? 'places' : 'place'}.` : 'Blood fills the branch and the join is dry.';

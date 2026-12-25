@@ -90,12 +90,12 @@ export class Vessel {
     const curve = new T.CatmullRomCurve3([pt(a, st.thIn, -t), pt(a * .8, lerp(st.thIn, st.thOut, .1), t * 1.4), pt(m, st.theta, t * 1.6), pt(b * .8, lerp(st.thIn, st.thOut, .9), t * 1.4), pt(b, st.thOut, -t)]);
     g.add(new T.Mesh(new T.TubeGeometry(curve, 24, t, 8), black));
     const kn = new T.Mesh(new T.SphereGeometry(t * 2.6, 14, 10), black); kn.position.copy(pt(m, st.theta, t * 2.6)); kn.scale.set(1.3, 1, .8); g.add(kn);
-    for (const q of [1, -1]) { const c = new T.CatmullRomCurve3([pt(m, st.theta, t * 3), pt(m + q * R * .1, st.theta + .16, t * 6), pt(m + q * R * .17, st.theta + .42, t * 7)]); g.add(new T.Mesh(new T.TubeGeometry(c, 10, t * .9, 6), black)); }
-    g.traverse(o => { o.castShadow = true; }); this.spin.add(g); st.k = 0; this.stitches.push(st);
+    const ends = new T.Group(); g.add(ends); for (const q of [1, -1]) { const c = new T.CatmullRomCurve3([pt(m, st.theta, t * 3), pt(m + q * R * .1, st.theta + .16, t * 6), pt(m + q * R * .17, st.theta + .42, t * 7)]); ends.add(new T.Mesh(new T.TubeGeometry(c, 10, t * .9, 6), black)); }
+    g.traverse(o => { o.castShadow = true; }); this.spin.add(g); st.k = 0; this.stitches.push(st); return { obj: g, knot: kn, ends, st };
   }
   update(dt) {
     const r = damp(this.roll, this.rollTo, 4, dt); this.turning = Math.abs(this.rollTo - r) > .03; this.roll = r; this.spin.rotation.x = -r;
-    for (const s of this.stitches) if (s.k < 1) { s.k = Math.min(1, s.k + dt * 1.6); this.dirty = true; }
+    if (drawn(this.stitches, dt)) this.dirty = true;
     if (this.dirty) { this.shape(); this.dirty = false; }
     for (const l of this.leaks) l(dt);
   }
@@ -105,6 +105,9 @@ export class Vessel {
   }
   leak(theta) { const th = () => theta + this.roll, R = this.R, y = Math.sin(th()) >= 0 ? 1 : -1; this.leaks.push(bleed(this.sim, R, this.from((Math.random() - .5) * R * .3, y * R * 1.25, .012), () => this.from((Math.random() - .5) * R * .1, Math.sin(th()) * R, this.zc + Math.cos(th()) * R), () => ({ ...this.from(0, Math.sin(th())), z: Math.cos(th()) }))); }
 }
+
+// Each stitch draws the edges together until its place in the list is full: all the way, or less while it is being tied. True if one moved.
+export function drawn(list, dt) { let on = false; for (const s of list) { const to = s.full ?? 1; if (s.k !== to) { s.k = Math.abs(to - s.k) <= dt * 1.6 ? to : s.k + Math.sign(to - s.k) * dt * 1.6; on = true; } } return on; }
 
 // Blood dripping from a hole. pool: where it collects. at(): the hole. out(): the direction it faces. Returns its own update.
 export function bleed(sim, R, pool0, at, out) {

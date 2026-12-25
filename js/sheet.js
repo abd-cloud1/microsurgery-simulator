@@ -1,6 +1,7 @@
 // A flat piece of tissue with a cut in it: a latex glove, or a silicone skin pad in three layers.
 // It answers the same questions as the vessel (where is the edge, how high is the surface), so the stitching works on both.
 import { T, clamp, lerp, damp, angDiff } from './scene.js';
+import { drawn } from './vessel.js';
 
 const NY = 96, SKIN = { top: ['#cf9672', '#e2b08e', '#b9805e'], bands: [[.1, '#c98d69'], [.34, '#e7b7a0'], [.72, '#e6bd55'], [1, '#a5312f']], rough: .62, coat: .12 }, GLOVE = { top: ['#dcc697', '#ead9b2', '#c6ab76'], bands: [[1, '#c3a872']], rough: .5, coat: .25 };
 const rgb = h => { const c = new T.Color(h); return [c.r, c.g, c.b]; };
@@ -49,30 +50,31 @@ export class Sheet {
   press(s, y, k) { if (!k && !this.dent) return; this.dent = k ? { s, y, k } : null; this.dirty = true; }
   update(dt) {
     const t = damp(this.tilt, this.tiltTo, 4, dt); this.turning = Math.abs(this.tiltTo - t) > .03; this.tilt = t; this.obj.rotation.z = t;
-    for (const s of this.k) if (s.k < s.full) { s.k = Math.min(s.full, s.k + dt * 1.6); this.dirty = true; } if (this.dirty) { this.shape(); this.dirty = false; }
+    if (drawn(this.k, dt)) this.dirty = true; if (this.dirty) { this.shape(); this.dirty = false; }
   }
-  // ---- finished stitches. A path is a list of [across, along, height]; the first point and the last dip into the tissue.
+  // ---- finished stitches. A path is a list of [across, along, height]; the first point and the last dip into the tissue. Those with a knot
+  // hand back their parts, so that they can be shown as the knot is tied.
   thread(path, knot) {
-    const t = .0046 * this.sim.H, black = new T.MeshStandardMaterial({ color: 0x15161c, roughness: .35 }), z = this.thick * (this.skin ? 1.05 : 1.1), g = new T.Group(), v = ([s, y, h]) => new T.Vector3(s, y, z + h * t);
-    g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(path.map(v)), 28, t, 8), black));
+    const t = .0046 * this.sim.H, black = new T.MeshStandardMaterial({ color: 0x15161c, roughness: .35 }), z = this.thick * (this.skin ? 1.05 : 1.1), g = new T.Group(), v = ([s, y, h]) => new T.Vector3(s, y, z + h * t), ends = new T.Group(); let m;
+    g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(path.map(v)), 28, t, 8), black), ends);
     if (knot) {
-      const c = v(knot), m = new T.Mesh(new T.SphereGeometry(t * 2.5, 14, 10), black); m.position.copy(c); m.scale.set(1.25, 1.1, .8); g.add(m);
-      for (const q of [1, -1]) { const L = this.sim.H * .035, e = new T.CatmullRomCurve3([c, new T.Vector3(c.x + q * L * .25, c.y + L * .35, c.z + t * 2), new T.Vector3(c.x + q * L * .7, c.y + L * .95, c.z + t * 1.2)]); g.add(new T.Mesh(new T.TubeGeometry(e, 10, t * .9, 6), black)); }
+      const c = v(knot); m = new T.Mesh(new T.SphereGeometry(t * 2.5, 14, 10), black); m.position.copy(c); m.scale.set(1.25, 1.1, .8); g.add(m);
+      for (const q of [1, -1]) { const L = this.sim.H * .035, e = new T.CatmullRomCurve3([c, new T.Vector3(c.x + q * L * .25, c.y + L * .35, c.z + t * 2), new T.Vector3(c.x + q * L * .7, c.y + L * .95, c.z + t * 1.2)]); ends.add(new T.Mesh(new T.TubeGeometry(e, 10, t * .9, 6), black)); }
     }
-    g.traverse(o => { o.castShadow = true; }); this.obj.add(g); return g;
+    g.traverse(o => { o.castShadow = true; }); this.obj.add(g); return { obj: g, knot: m, ends };
   }
-  pull(y, full = 1, w = this.spread) { this.k.push({ y, k: 0, w, full }); }
-  addStitch(r) { const a = r.side * r.in, b = -r.side * r.out; this.thread([[a, r.y, -2], [a * .86, lerp(r.y, r.yo, .07), 1.6], [0, (r.y + r.yo) / 2, 2.4], [b * .86, lerp(r.y, r.yo, .93), 1.6], [b, r.yo, -2]], [a * .72, lerp(r.y, r.yo, .14), 2.6]); this.pull((r.y + r.yo) / 2); }
+  pull(y, w = this.spread) { const k = { y, k: 0, w }; this.k.push(k); return k; }
+  addStitch(r) { const a = r.side * r.in, b = -r.side * r.out; return { ...this.thread([[a, r.y, -2], [a * .86, lerp(r.y, r.yo, .07), 1.6], [0, (r.y + r.yo) / 2, 2.4], [b * .86, lerp(r.y, r.yo, .93), 1.6], [b, r.yo, -2]], [a * .72, lerp(r.y, r.yo, .14), 2.6]), st: this.pull((r.y + r.yo) / 2) }; }
   addVertical(r, q) { // two bites in one line; the thread shows as a short loop on each side of the closed edge
-    const a = r.side * r.in, a2 = r.side * q.out, b = -r.side * r.out, b2 = -r.side * q.in; this.thread([[a, r.y, -2], [lerp(a, a2, .25), lerp(r.y, q.yo, .25), 1.7], [lerp(a, a2, .75), lerp(r.y, q.yo, .75), 1.7], [a2, q.yo, -2]], [lerp(a, a2, .5), lerp(r.y, q.yo, .5), 2.8]);
-    this.thread([[b, r.yo, -2], [lerp(b, b2, .25), lerp(r.yo, q.y, .25), 1.6], [lerp(b, b2, .75), lerp(r.yo, q.y, .75), 1.6], [b2, q.y, -2]]); this.pull((r.y + q.y) / 2, 1, this.spread);
+    const a = r.side * r.in, a2 = r.side * q.out, b = -r.side * r.out, b2 = -r.side * q.in, near = this.thread([[a, r.y, -2], [lerp(a, a2, .25), lerp(r.y, q.yo, .25), 1.7], [lerp(a, a2, .75), lerp(r.y, q.yo, .75), 1.7], [a2, q.yo, -2]], [lerp(a, a2, .5), lerp(r.y, q.yo, .5), 2.8]);
+    near.obj.add(this.thread([[b, r.yo, -2], [lerp(b, b2, .25), lerp(r.yo, q.y, .25), 1.6], [lerp(b, b2, .75), lerp(r.yo, q.y, .75), 1.6], [b2, q.y, -2]]).obj); return { ...near, st: this.pull((r.y + q.y) / 2) };
   }
   addHorizontal(r, q) { // two bites side by side; the thread lies along the edge on each side
-    const a = r.side * r.in, a2 = r.side * q.out, b = -r.side * r.out, b2 = -r.side * q.in; this.thread([[a, r.y, -2], [lerp(a, a2, .15), lerp(r.y, q.yo, .15), 1.7], [lerp(a, a2, .85), lerp(r.y, q.yo, .85), 1.7], [a2, q.yo, -2]], [lerp(a, a2, .5), lerp(r.y, q.yo, .5), 2.8]);
-    this.thread([[b, r.yo, -2], [lerp(b, b2, .15), lerp(r.yo, q.y, .15), 1.6], [lerp(b, b2, .85), lerp(r.yo, q.y, .85), 1.6], [b2, q.y, -2]]); this.pull((r.y + q.y) / 2, 1, this.spread);
+    const a = r.side * r.in, a2 = r.side * q.out, b = -r.side * r.out, b2 = -r.side * q.in, near = this.thread([[a, r.y, -2], [lerp(a, a2, .15), lerp(r.y, q.yo, .15), 1.7], [lerp(a, a2, .85), lerp(r.y, q.yo, .85), 1.7], [a2, q.yo, -2]], [lerp(a, a2, .5), lerp(r.y, q.yo, .5), 2.8]);
+    near.obj.add(this.thread([[b, r.yo, -2], [lerp(b, b2, .15), lerp(r.yo, q.y, .15), 1.6], [lerp(b, b2, .85), lerp(r.yo, q.y, .85), 1.6], [b2, q.y, -2]]).obj); return { ...near, st: this.pull((r.y + q.y) / 2) };
   }
   addRun(prev, r, last) { // the slanting part of a running stitch, from the last exit over the edge to this entry
-    const a = -prev.side * prev.out, b = r.side * r.in, m = t => [lerp(a, b, t), lerp(prev.yo, r.y, t), 1.6 + 1.2 * Math.sin(t * Math.PI)]; this.thread([[a, prev.yo, -2], m(.12), m(.5), m(.88), [b, r.y, -2]]); this.pull(r.y); if (last) this.thread([[-r.side * r.out, r.yo, -2], [-r.side * r.out * .9, r.yo + .3, 1], [-r.side * r.out * .8, r.yo + .5, 1.6]], [-r.side * r.out * .8, r.yo + .5, 2]);
+    const a = -prev.side * prev.out, b = r.side * r.in, m = t => [lerp(a, b, t), lerp(prev.yo, r.y, t), 1.6 + 1.2 * Math.sin(t * Math.PI)]; this.thread([[a, prev.yo, -2], m(.12), m(.5), m(.88), [b, r.y, -2]]); const st = this.pull(r.y); return last && { ...this.thread([[-r.side * r.out, r.yo, -2], [-r.side * r.out * .9, r.yo + .3, 1], [-r.side * r.out * .8, r.yo + .5, 1.6]], [-r.side * r.out * .8, r.yo + .5, 2]), st };
   }
 }
 
