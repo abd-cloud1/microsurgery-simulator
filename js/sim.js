@@ -8,6 +8,7 @@ export const INK = LOOK.ink, GO = LOOK.go, BAD = LOOK.bad, PALE = 'rgba(255,255,
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const other = k => k === 'L' ? 'R' : 'L';
 const BASE = { R: rad(-62), L: rad(-118) };
+const BODY = [[0, 0], ...[0, .15, .3, .5, .7, .95, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 4, 4.8].flatMap(d => [[d, 1], [d, -1]])]; // places along the jaws and the shaft: how far back from the tip, and on which side
 
 export class Sim {
   constructor(stage) { this.stage = stage; this.guides = true; this.handed = 'R'; this.ex = null; this.badge = { w: .18, h: .06 }; /* size of the help button, as a share of the view */ }
@@ -16,10 +17,10 @@ export class Sim {
     this.stage.clear(); this.aside = false; this.ex = ex; this.H = ex.H; this.k = (ex.H / 5) ** .75; this.reach = ex.H * .05; this.metrics = new Metrics(); this.started = this.ended = false; this.settle = 0;
     const h = this.H, p = { L: { x: -.24 * h, y: -.14 * h }, R: { x: .24 * h, y: -.14 * h } };
     this.i = {}; for (const k of 'LR') {
-      this.i[k] = { k, ...p[k], z: .1 * h, hx: p[k].x, hy: p[k].y, ox: 0, oy: 0, yaw: BASE[k], roll: 0, gap: 1, closed: false, live: true, hold: null, lock: false, zt: null, aim: 0, tilt: this.stage.inst[k].rest, slip: { x: 0, y: 0, z: 0 }, stay: false, auto: null, sees: null, lit: 0 };
+      this.i[k] = { k, ...p[k], z: .1 * h, hx: p[k].x, hy: p[k].y, ox: 0, oy: 0, yaw: BASE[k], roll: 0, gap: 1, closed: false, live: true, hold: null, lock: false, zt: null, high: 0, vx: 0, vy: 0, aim: 0, tilt: this.stage.inst[k].rest, slip: { x: 0, y: 0, z: 0 }, stay: false, auto: null, sees: null, lit: 0 };
       this.tool(k, ex.constructor.tools?.[k === this.D ? 'D' : 'N'] || (k === this.D ? 'holder' : 'forceps'));
     }
-    this.stage.setView(h, ex.focus || 0, true); ex.sim = this; ex.build(); this.startPos = p; return p;
+    this.stage.setView(h, ex.focus || 0, true); ex.sim = this; ex.build(); this.startPos = p; for (const k of 'LR') { const i = this.i[k]; i.was = this.at(i, this.land(i, q => ex.restZ(i, q))); Object.assign(i, i.was); } return p;
   }
   tool(k, kind) { this.stage.inst[k].setKind(kind); this.i[k].kind = kind; }
   // cmds: {L,R} each {live,x,y,roll,closed,grip} in millimetres
@@ -30,7 +31,7 @@ export class Sim {
       i.live = !!c?.live; this.jaws(i, dt); if (!i.live) continue;
       const m = Math.hypot(c.x, c.y), lim = this.H * .62, f = m > lim ? lim / m : 1;
       const q = this.camera && !own ? 1 - Math.exp(-32 * dt) : 1; // the camera is slower than the screen, so glide between its readings
-      const dx = (c.x * f - i.hx) * q, dy = (c.y * f - i.hy) * q; i.hx += dx; i.hy += dy; i.roll += (c.roll - i.roll) * q; if (!i.lock) i.yaw = BASE[k] + i.roll;
+      const dx = (c.x * f - i.hx) * q, dy = (c.y * f - i.hy) * q; i.hx += dx; i.hy += dy; i.vx = damp(i.vx, dx / dt, 15, dt); i.vy = damp(i.vy, dy / dt, 15, dt); i.roll += (c.roll - i.roll) * q; if (!i.lock) i.yaw = BASE[k] + i.roll;
       if (!i.lock) { if (!i.stay) { const w = Math.exp(-Math.hypot(dx, dy) / (this.H * .1)); i.ox *= w; i.oy *= w; } /* an offset wears off only while the hand moves, so nothing drifts by itself */ i.z = this.depth(i, dt); if (was) this.put(i, { ...was, z: i.z }); const p = this.at(i, i.z); i.x = p.x; i.y = p.y; }
       i.grip = c.grip; i.raw = c.raw;
       if (c.closed !== i.closed) { i.closed = c.closed; c.closed ? ex.onClose?.(i) : ex.onOpen?.(i); }
@@ -43,6 +44,7 @@ export class Sim {
       if (this.started) this.metrics.update(dt, { L: this.tip('L'), R: this.tip('R') });
       ex.update(dt);
     } else ex.after?.(dt);
+    if (ex.v?.turning) for (const k of 'LR') { const i = this.i[k]; if (i.live && !i.lock && i.zt === null) Object.assign(i, this.at(i, Math.max(i.z, this.land(i, p => ex.restZ(i, p))))); } // what turns lifts an instrument that lies in its way
     if (ex.done && !this.ended) { this.ended = true; this.finish?.(ex); } // some exercises end as the jaws open, before their own update
     for (const k of 'LR') this.drawInst(this.i[k], dt);
     ex.sync?.(dt); if (!ex.done) ex.draw?.();
@@ -64,18 +66,29 @@ export class Sim {
   // Instruments rest on what lies under them and never pass through it. Close to something they can take, they reach to its height.
   depth(i, dt) {
     const ex = this.ex; i.lit = i.sees ? .3 : i.lit - dt; i.sees = null; if (i.zt !== null) return damp(i.z, i.zt, 24, dt);
-    let z = this.pick(i, p => ex.restZ(i, p)); const q = !i.closed && ex.lure?.(i), near = q ? clamp(2 - this.apart(i, q) / this.reach, 0, 1) : 0; if (near) z = Math.max(lerp(z, q.z, near), ex.solid ? this.pick(i, p => ex.solid(p.x, p.y)) : 0); return z > i.z ? z : damp(i.z, z, 14, dt);
+    const rest = p => ex.restZ(i, p); let z = this.land(i, rest); const q = !i.closed && ex.lure?.(i), near = q ? clamp(2 - this.apart(i, q) / this.reach, 0, 1) : 0; if (near) z = Math.max(lerp(z, q.z, near), this.land(i, p => this.stand(p.x, p.y, 0))); return this.glide(i, z, this.soon(i, () => this.land(i, rest)), p => Math.max(this.over(i, p), ex.tips?.(i, p) || 0), dt);
   }
-  // The body of the instrument is held more steeply where it would otherwise cut through the tissue.
+  // From where it is towards height z. What the hand is about to reach already lifts the instrument, so it rises over things calmly.
+  // Nothing may be crossed on the way either: on the way down it waits above what is still under it, and on the way up it is over it
+  // at once. It goes down only after a moment of peace, so a hand kept still at an edge does not make it bob, unless it is about to
+  // take hold of a vessel. slack: how deep it may still lie.
+  glide(i, z, soon, need, dt, up = 30, slack = 0) {
+    const a = i.zt ?? i.z, to = Math.max(z, soon); i.high = to > a ? .35 : i.stay || this.ex.enters?.(i) ? 0 : i.high - dt; const g = to < a && i.high > 0 ? a : damp(a, to, to > a ? up : 14, dt), free = p => need(p) <= p.z + slack + .002 * this.H;
+    if (free(this.at(i, g))) return g; for (let h = Math.max(a, g); h < a + .3 * this.H; h += .01 * this.H) if (free(this.at(i, h))) return h; return z;
+  }
+  soon(i, f) { const { hx, hy } = i, t = Math.min(.1, .15 * this.H / Math.hypot(i.vx, i.vy)); i.hx += i.vx * t; i.hy += i.vy * t; const z = f(); i.hx = hx; i.hy = hy; return z; } // f, a tenth of a second from now
+  // Where the jaws or the shaft would cut into something, the whole instrument stays higher. On the line of sight that hardly shows,
+  // while tipping it up would swing it into the view.
+  land(i, need) { return this.pick(i, p => Math.max(need(p), this.over(i, p))); }
+  // How high something r thick has to be at x, y to touch neither the tissue nor the clamps.
+  stand(x, y, r) { const ex = this.ex, h = ex.solid?.(x, y) || 0; return Math.max(h && h + r, ex.v?.rig?.(x, y, r) || 0); }
+  body(i, p, f) { // calls f for every place along the instrument that has something under it: the height needed there, and how far it is from the tip
+    const k = this.k, a = i.yaw + i.aim, c = Math.cos(a), n = Math.sin(a), w = (i.hold ? i.gap : Math.max(i.gap, .42)) * k / 2; /* room to open the jaws */ for (const [d, s] of BODY) { const e = d * k, o = s * (w + .03 * e), h = this.stand(p.x + c * e - n * o, p.y + n * e + c * o, (.03 + .05 * d) * k); if (h) f(h, e); }
+  }
+  over(i, p) { const t = Math.tan(this.stage.inst[i.k].rest); let z = 0; if (!this.ex.enters?.(i)) this.body(i, p, (h, e) => { z = Math.max(z, h - e * t); }); return z; } // the lowest the tip can be at p without cutting into anything
+  // An instrument that is held in place by what it has taken hold of cannot stay higher, so its shaft gives way a little.
   steep(i, dt) {
-    const ex = this.ex, k = this.k, own = ex.slope?.(i); let t = Math.tan(own ?? this.stage.inst[i.k].rest);
-    if (own === undefined && ex.solid) { const a = i.yaw + i.aim, c = Math.cos(a), n = Math.sin(a), w = i.gap * k / 2; for (const d of [.25, .5, .8, 1.2, 1.7, 2.4, 3.3, 4.6]) for (const s of w > .15 * k ? [-w, w] : [0]) { const e = d * k, h = ex.solid(i.x + c * e - n * s, i.y + n * e + c * s); if (h) t = Math.max(t, (h + (.05 + .06 * d) * k - i.z) / e); } }
-    const to = Math.min(Math.atan(t), rad(62)); return damp(i.tilt, to, to > i.tilt ? 26 : 9, dt);
-  }
-  // The lowest the tip can be at p without the instrument meeting the clamp anywhere along its length.
-  above(i, p, rig) {
-    if (!rig.rig) return 0; const k = this.k, t = Math.tan(this.stage.inst[i.k].rest), c = Math.cos(i.yaw + i.aim), n = Math.sin(i.yaw + i.aim); let z = rig.rig(p.x, p.y, .04 * k);
-    for (const d of [.4, .9, 1.5, 2.2, 3]) { const h = rig.rig(p.x + c * d * k, p.y + n * d * k, (.04 + .05 * d) * k); if (h) z = Math.max(z, h - d * k * t); } return z;
+    const own = this.ex.slope?.(i), rest = this.stage.inst[i.k].rest; let t = Math.tan(own ?? rest); if (own === undefined && i.lock) this.body(i, i, (h, e) => { if (e > .2 * this.k) t = Math.max(t, (h - i.z) / e); }); return damp(i.tilt, Math.min(Math.atan(t), rest + rad(9)), 10, dt);
   }
   apart(i, p) { return dist(this.stage.flat(i), this.stage.flat(p)); } // distance as the eye sees it
   closest(i, rope) { const a = this.stage.flat(i); let d = 1e9, j = 0; rope.p.forEach((q, n) => { const e = dist(a, this.stage.flat(q)); if (e < d) { d = e; j = n; } }); return { d, t: j / (rope.n - 1), p: rope.p[j] }; }
@@ -85,10 +98,10 @@ export class Sim {
   }
   tip(k) { const i = this.i[k]; return { x: i.hx, y: i.hy, live: i.live && !i.auto && (this.moving ? this.moving(k) : true), scale: this.H }; }
   jaws(i, dt) { // how far apart the jaws are, and how far the instrument is turned to suit what it is near
-    const ex = this.ex; i.gap = damp(i.gap, i.hold ? i.holdGap ?? .06 : i.closed ? .02 : ex.gape?.(i) ?? .42, 22, dt); i.aim = damp(i.aim, ex.steer?.(i) || 0, 12, dt);
+    const ex = this.ex, wide = !i.hold && !i.closed && ex.gape?.(i); i.gap = damp(i.gap, i.hold ? i.holdGap ?? .06 : i.closed ? .02 : wide || .42, wide > .42 ? 12 : 22, dt); i.aim += clamp(damp(i.aim, ex.steer?.(i) || 0, 12, dt) - i.aim, -2.4 * dt, 2.4 * dt); // a calm turn, however fast the hand passes
   }
   drawInst(i, dt) {
-    const s = i.slip; i.tilt = this.steep(i, dt); for (const a of 'xyz') s[a] = damp(s[a], 0, 18, dt); this.stage.inst[i.k].pose(i.x + s.x, i.y + s.y, i.z + s.z, i.yaw + i.aim, i.gap, this.k, i.tilt);
+    const s = i.slip; i.was = { x: i.x, y: i.y, z: i.z }; i.tilt = this.steep(i, dt); for (const a of 'xyz') s[a] = damp(s[a], 0, 18, dt); this.stage.inst[i.k].pose(i.x + s.x, i.y + s.y, i.z + s.z, i.yaw + i.aim, i.gap, this.k, i.tilt);
     this.stage.inst[i.k].obj.visible = !this.aside && (i.live || !this.camera);
   }
   lapse(code, text) { this.metrics.lapse(code, text); this.onLapse?.(text); }
@@ -181,9 +194,10 @@ export class Needle {
       const t = i.yaw + this.rel; this.yaw += angDiff(t, this.yaw) * (1 - Math.exp(-14 * dt));
       // While the thread is being drawn through, the needle stays in the jaws as it came out; after that its point turns down again.
       // It glides over whatever lies under any part of it.
-      if (!s.ex.pend) this.th = damp(this.th, this.th0, 9, dt); const a = this.th - this.u * SPAN, c = Math.cos(this.yaw), n = Math.sin(this.yaw), gx = this.r * Math.sin(a), gz = -this.r * Math.cos(a), low = (x, y) => s.ex.level?.() ?? s.ex.solid?.(x, y) ?? 0;
-      const S = UNDER.map(u => { const b = this.th - u * SPAN; return [this.r * Math.sin(b) - gx, -this.r * Math.cos(b) - gz]; });
-      const z = s.pick(i, p => { let h = 0; for (const [d, e] of S) h = Math.max(h, low(p.x + c * d, p.y + n * d) - e); return h + .02 * this.r; }, 2 * this.r), was = i.zt ?? i.z, g = s.at(i, z > was ? lerp(was, z, 1 - Math.exp(-40 * dt)) : damp(was, z, 14, dt));
+      if (!s.ex.pend) this.th = damp(this.th, this.th0, 9, dt); const a = this.th - this.u * SPAN, c = Math.cos(this.yaw), n = Math.sin(this.yaw), gx = this.r * Math.sin(a), gz = -this.r * Math.cos(a), low = (x, y) => s.ex.level?.() ?? s.stand(x, y, 0);
+      const pose = (yaw, th) => { const g = th - this.u * SPAN; return UNDER.map(u => { const b = th - u * SPAN, d = this.r * (Math.sin(b) - Math.sin(g)); return [Math.cos(yaw) * d, Math.sin(yaw) * d, this.r * (Math.cos(g) - Math.cos(b))]; }); };
+      const over = (S, p) => { let h = 0; for (const [x, y, e] of S) h = Math.max(h, low(p.x + x, p.y + y) - e); return h + .02 * this.r; }, now = pose(this.yaw, this.th), next = s.ex.pend ? now : pose(t, this.th0); // as it is, and as it will be once it has turned
+      const need = p => Math.max(over(now, p), s.over(i, p)), z = () => s.pick(i, p => Math.max(need(p), over(next, p)), 2 * this.r), g = s.at(i, s.glide(i, z(), s.soon(i, z), this.age < .3 ? () => 0 : need, dt, lerp(6, 30, clamp(this.age / .2, 0, 1)), Math.max(0, need(i.was) - i.was.z))); // when it is taken, and when it turns by itself while the hand keeps still, it is lifted calmly
       s.put(i, g); i.zt = g.z; this.upright({ x: g.x - c * gx, y: g.y - n * gx, z: g.z - gz }, this.yaw, this.th);
     }
     this.age = (this.age || 0) + dt; const k = this.first ? 1 : 1 - Math.exp(-(this.pass ? 40 : i ? lerp(15, 60, clamp(this.age / .35, 0, 1)) : 15) * dt); this.first = false;

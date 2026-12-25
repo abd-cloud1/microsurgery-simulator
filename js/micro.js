@@ -25,7 +25,8 @@ export class Prepare extends Exercise {
   floor = (x, y) => Math.abs(x) < this.g / 2 ? this.bed : this.v.top(x, y);
   between(p) { return Math.abs(p.x) < this.g / 2 && Math.abs(p.y) < this.R * 1.1; }
   solid(x, y) { return this.between({ x, y }) ? 0 : this.v.clear(x, y); }
-  restZ(i, p) { if (i.in) return this.v.zc; const up = this.sim.above(i, p, this.v); if (i.hold) return Math.max(this.bed + .3, this.v.clear(p.x, p.y, .05), up); return this.between(p) ? this.phase === 'widen' ? this.v.zc : this.bed + .06 : Math.max(this.v.clear(p.x, p.y, .05) + .05, up); }
+  restZ(i, p) { if (i.in) return this.v.zc; if (i.hold) return Math.max(this.bed + .3, this.v.clear(p.x, p.y, .05)); return this.between(p) ? this.phase === 'widen' ? this.v.zc : this.bed + .06 : this.v.clear(p.x, p.y, .05) + .05; }
+  enters(i) { return i.in; } // tips inside the opening are meant to be there
   want() { const s = this.sim; if (this.phase === 'trim') return this.held?.ready ? s.D : s.N; const n = this.next(); return n < 0 ? null : n ? 'L' : 'R'; } // the right end is reached from the left, and the other way round
   next() { const a = this.o > 0 ? [0, 1] : [1, 0]; return a.find(i => !this.got[i]) ?? -1; }
   get held() { return this.strands.find(q => q.held); }

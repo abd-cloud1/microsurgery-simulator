@@ -247,7 +247,7 @@ export class Suturing extends Exercise {
   surf(x, y) { return this.v.surf(x, y); }
   floorAt(x, y) { return this.v.surf(x, y); }
   solid(x, y) { return this.v.clear(x, y); }
-  restZ(i, p) { return Math.max(this.v.clear(p.x, p.y, .03 * this.sim.k) + .012 * this.H, this.sim.above(i, p, this.v)); }
+  restZ(i, p) { return this.v.clear(p.x, p.y, .03 * this.sim.k) + .012 * this.H; }
   lure(i) { return this.tying || this.flowing !== undefined ? null : this.needle.lure(i); }
   site() { return this.cfg.sites[this.i]; }
   // The pass to make now: side 0 means either side will do. A stitch can take several passes with the same thread.
@@ -417,7 +417,7 @@ export class Knot extends Exercise {
   floor = (x, y) => this.v.surf(x, y);
   surf(x, y) { return this.v.surf(x, y); }
   solid(x, y) { return this.v.clear(x, y); }
-  restZ(i, p) { return Math.max(this.v.clear(p.x, p.y, .04) + .16, this.phase === 'wind' ? 2.28 : 0, this.sim.above(i, p, this.v)); }
+  restZ(i, p) { return Math.max(this.v.clear(p.x, p.y, .04) + .16, this.phase === 'wind' ? 2.28 : 0); }
   lure(i) { const s = this.sim; if (i.k === s.N) { if (this.phase !== 'take') return null; const q = s.closest(i, this.long); if (q.d < s.near(i) && q.t >= .22) i.sees = q; return q.p; } if (this.phase !== 'wind' || !this.loops) return null; if (s.apart(i, this.tail) < s.near(i) * 1.2) i.sees = this.tail; return this.tail; }
   want() { return this.phase === 'take' || this.phase === 'wind' && this.loops < this.need ? this.sim.N : this.phase === 'wind' ? this.sim.D : null; }
   letGo() { this.reset(); }

@@ -1,6 +1,6 @@
 // Plays every exercise with a scripted operator, right- and left-handed,
 // through real mouse and key events and through simulated webcam hands, and fails if one cannot be finished or does not show and save its result.
-// Then checks a dropped needle, the button that draws the needle out, that instruments stay out of the tissue, and the two menus.
+// Then checks a dropped needle, the button that draws the needle out, that instruments stay out of the tissue and glide over it calmly, and the two menus.
 // Needs Playwright (npm i --no-save playwright) and the site running (npm start). Run: node tests/play.mjs
 import { chromium } from 'playwright'; import fs from 'node:fs';
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage(); let bad = 0;
@@ -35,6 +35,19 @@ for (const id of ids) {
       } c[k] = home(k);
     } window.__bot = null; return { off, deep };
   }, id); say(r.off < .005 && r.deep < .005, 'stays out of the tissue', id, `${(r.off * 100).toFixed(1)}% off the hand, ${(r.deep * 100).toFixed(1)}% deep`);
+}
+// Two hands wander over the whole view, opening and closing. No part of an instrument that holds nothing but the needle may cut into tissue or a clamp, and none may swing up or jump in the picture.
+for (const id of ids) {
+  const r = await p.evaluate(id => {
+    window.__manual = true; tenoh.go(id); const { stage, sim } = tenoh, { H, ex } = sim, was = {}, h = {}, m = { deep: 0, swing: 0, jump: 0 }; let seed = 7, t = 0; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    for (const k of 'LR') h[k] = { x: (k === 'R' ? .24 : -.24) * H, y: -.14 * H, t: 1, next: 1 + rnd(), closed: false };
+    window.__bot = () => { const c = {}; for (const k of 'LR') { const q = h[k]; if (q.t >= 1) { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * .46 * H; q.from = [q.x, q.y]; q.to = [Math.cos(a) * d, Math.sin(a) * d]; q.T = Math.max(.25, Math.hypot(q.to[0] - q.x, q.to[1] - q.y) / H / (.3 + rnd() * .9)); q.t = 0; } q.t = Math.min(1, q.t + .016 / q.T); const e = q.t ** 3 * (10 - 15 * q.t + 6 * q.t ** 2); q.x = q.from[0] + (q.to[0] - q.from[0]) * e; q.y = q.from[1] + (q.to[1] - q.from[1]) * e; if ((q.next -= .016) < 0) { q.closed = !q.closed; q.next = .4 + rnd() * 1.5; } c[k] = { live: true, x: q.x, y: q.y, roll: 0, closed: q.closed, grip: 1 }; } return c; };
+    for (let n = 0; n < 1900 && !ex.done; n++) { tenoh.step(.016, t += 16); for (const k of 'LR') {
+      const i = sim.i[k], s = i.slip, a = i.yaw + i.aim, c = Math.cos(a), d = Math.sin(a), w = i.gap * sim.k / 2, z = i.z + s.z, P = stage.cam.position, last = (was[k]?.last || []).slice(-2); let cut = 0; const far = Math.hypot(P.x - i.x - s.x, P.y - i.y - s.y, P.z - z);
+      if (!ex.enters?.(i) && !(i.hold && (i.hold !== ex.needle || ex.needle.age < .3))) for (const o of [-w, w]) for (let e = 0; e < 5 * sim.k; e += .2 * sim.k) { const x = i.x + s.x + c * e - d * o, y = i.y + s.y + d * e + c * o, top = Math.min(...[[.03, 0], [-.03, 0], [0, .03], [0, -.03]].map(([u, v]) => Math.max(ex.solid?.(x + u, y + v) || 0, ex.v?.rig?.(x + u, y + v) || 0))); if (top) cut = Math.max(cut, (top - z - e * Math.tan(i.tilt)) / H); } last.push(cut); if (last.length > 2) m.deep = Math.max(m.deep, Math.min(...last)); // for three steps on end
+      if (was[k]) { m.swing = Math.max(m.swing, Math.abs(i.tilt - was[k].tilt) * 57.3); m.jump = Math.max(m.jump, Math.abs(was[k].far / far - 1)); } was[k] = { tilt: i.tilt, far, last };
+    } } window.__bot = null; return m;
+  }, id); say(r.deep < .01 && r.swing < 2 && r.jump < .05, 'glides over the tissue', id, `${(r.deep * 100).toFixed(1)}% deep, swings ${r.swing.toFixed(1)}° and grows ${(r.jump * 100).toFixed(1)}% in a step`);
 }
 // The list of exercises, the suturing pad behind its own button, and the way back.
 for (const w of [1440, 1000, 390]) {

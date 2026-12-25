@@ -33,6 +33,7 @@ export class Branch {
   top(s, y) { return this.height(this.local(this.from(s, y, 0))); }
   surf(x, y) { return this.height(this.local({ x, y })); }
   clear(x, y, r = 0) { const z = this.surf(x, y); return z && z + r; }
+  rig(x, y, r = 0) { const q = this.local({ x, y }); return Math.abs(Math.abs(q.y) - 3.15) < this.R * .33 + r && q.x > -this.R * 1.3 - r && q.x < this.R * 2.32 + r ? this.zc + this.R * 1.22 + r : 0; } // the clamps, as in vessel.js
   rise(cur, z) { const s = -cur.side * (cur.gap / 2 + cur.out), y = cur.y + Math.tan(cur.a) * (s - cur.side * (cur.in + cur.gap / 2)); return this.top(s, y) - z; }
   siteY() { return 0; }
   angleAt(y) { const f = this.sites[this.i].f, v = Math.hypot(A * Math.sin(f), B * Math.cos(f)); return f - this.side * y / v; }
